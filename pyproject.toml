@@ -20,13 +20,16 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
 llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
-# brisc computes the probe's PCA and Harmony (0.5.8). It is always our own build and never a download
-# (owner 2026-12-01): source in eca/src/brisc (branch eca), wheel built by venvs/brisc-eval/build-brisc-main.sh.
-# The pin is exact (0.5.9) and carries the commit, a version PyPI cannot hold, so pip takes our wheel (handed over as
-# a file or with --find-links <venvs/brisc-eval/wheels>) or fails. The branch is upstream at f7b9812,
+# brisc computes the probe's PCA and Harmony (0.5.8). It is always our own build (owner 2026-12-01), from our
+# public fork github.com/chansigit/brisc: source on its branch eca, the wheel published as a release there, so an
+# install depends on no local path. The pin is exact (0.5.9) and carries the commit, a version PyPI cannot hold, so
+# pip takes our wheel or fails:
+#   pip install ".[probe]" --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812
+# (or the wheel's URL with its sha256, as scripts/test-in-container.sh does). The branch is upstream at f7b9812,
 # unmodified: the first commit with pca(scale=False), which the clipped PCA needs (PyPI's 0.2.6 lacks it).
-# Needs glibc >= 2.39; eca-rsi's images pin the same wheel. A commit on our branch changes the version: move
-# this pin with it. harmonypy stays for compute_lisi only (any 0.0.x / 2.x release).
+# Needs glibc >= 2.39 and CPython 3.12; eca-rsi's images pin the same wheel by hash. A commit on our branch changes
+# the version: publish its wheel as a new release and move this pin with it. Copies on Sherlock: eca/src/brisc and
+# venvs/brisc-eval/wheels. harmonypy stays for compute_lisi only (any 0.0.x / 2.x release).
 # scikit-learn and leidenalg left with the cLISI pseudo-labels (0.5.8).
 probe = ["scanpy>=1.10", "brisc==0.2.7.dev6+gf7b9812", "harmonypy>=0.0.9,<3"]
 agent = ["openai-agents>=0.22,<1", "deepseek-harness-sdk>=0.1.2a3",

@@ -122,11 +122,15 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   - 画像记录组规模与微组比例;probe 记录批次数、组大小摘要与批次对
     主成分的回归方差(辅助判定 ②)。当前未输出批次×细胞类型混杂度指标。
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
-- 依赖经 extras `[probe]` 安装:scanpy、brisc、harmonypy(仅 `compute_lisi`)。brisc 只用我们自己的构建,
-  不从网上下载(所有者 2026-12-01):源码在 `eca/src/brisc`(分支 `eca`,目前是上游 f7b9812 原样,
-  即第一个带 `pca(scale=False)` 的提交;PyPI 的 0.2.6 没有),wheel 由
-  `venvs/brisc-eval/build-brisc-main.sh` 编译(需要 glibc ≥ 2.39)。0.5.9 起 `pyproject.toml` 把版本钉死到带提交号的
-  `0.2.7.dev6+gf7b9812`,PyPI 上不可能有这个版本,所以 pip 拿不到我们的 wheel 就报错,不会换成别的版本。
+- 依赖经 extras `[probe]` 安装:scanpy、brisc、harmonypy(仅 `compute_lisi`)。brisc 只用我们自己的构建
+  (所有者 2026-12-01),来自我们公开的 fork `github.com/chansigit/brisc`:源码在分支 `eca`(目前是上游 f7b9812 原样,
+  即第一个带 `pca(scale=False)` 的提交;PyPI 的 0.2.6 没有),编好的 wheel 作为该 fork 的 release
+  `wheel-0.2.7.dev6-gf7b9812` 发布(CPython 3.12,需要 glibc ≥ 2.39),安装不依赖任何本地路径。0.5.9 起
+  `pyproject.toml` 把版本钉死到带提交号的 `0.2.7.dev6+gf7b9812`,PyPI 上不可能有这个版本,所以 pip 拿不到我们的
+  wheel 就报错,不会换成别的版本;安装时用
+  `--find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812`
+  或 wheel 的地址加 sha256(`scripts/test-in-container.sh` 的做法)。Sherlock 上的 `eca/src/brisc` 和
+  `venvs/brisc-eval/wheels` 是同一份源码和同一个文件的副本。
 
 探测方法固定为 Harmony;正式 integration 环节自行选择方法(Harmony /
 scVI / MrVI),批次列的身份判定与层级选择与整合方法无关。已知偏差:对
