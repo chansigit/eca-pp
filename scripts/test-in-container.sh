@@ -9,8 +9,8 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SIF="${1:-${ECA_SIF:-/home/groups/lei/chensj16/eca/images/base/python312-slim.sif}}"
-STANCOUNTS_SRC="${STANCOUNTS_SRC:-/home/users/chensj16/s/projects/stancounts}"
-STANGENE_SRC="${STANGENE_SRC:-/home/users/chensj16/s/projects/stangene}"
+STANCOUNTS_SRC="${STANCOUNTS_SRC:-/home/groups/lei/chensj16/eca/src/stancounts}"
+STANGENE_SRC="${STANGENE_SRC:-/home/groups/lei/chensj16/eca/src/stangene}"
 PIP_CACHE="${PIP_CACHE:-$SCRATCH/pip-cache}"
 # our build of brisc main at f7b9812 (pca(scale=False) is in no PyPI release yet; see pyproject.toml)
 BRISC_WHEEL="${BRISC_WHEEL:-/home/groups/lei/chensj16/venvs/brisc-eval/wheels/brisc-0.2.7.dev6+gf7b9812-cp312-cp312-manylinux_2_39_x86_64.whl}"
