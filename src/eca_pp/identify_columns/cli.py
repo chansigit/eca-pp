@@ -55,8 +55,6 @@ TINY_NOTE_CELL_FRAC = 0.05           # below this, tiny groups only get a note
 PRE_MIXED_ILISI = 0.8                # pre-iLISI at/above -> correction unnecessary
 PRE_MIXED_PCR = 0.05                 # ...together with PC-regression R2 below
 ILISI_GAIN_MIN = 0.05                # normalized iLISI gain required to adopt
-CLISI_DROP_TOL = 0.05                # annotated cLISI drop tolerance
-PSEUDO_CLISI_DROP_TOL = 0.15         # pseudo-labels are weaker evidence
 CELLS_PER_BATCH = 50                 # adaptive sampling: expected cells/batch
 N_CELLS_FLOOR, N_CELLS_CAP = 5000, 30000
 MAX_PROBES = 4                       # rung order; at least one probe per rung
@@ -348,21 +346,18 @@ def build_candidates(profile: dict, platform: str = "unknown") -> dict:
             ct_cls = None
         if ct_cls:
             numeric = _numeric_labels(e)
-            usable = e["n_unique"] >= 2
-            note = {"cluster": "algorithmic cluster IDs — probe support only; "
+            note = {"cluster": "algorithmic cluster IDs — "
                                "never reported as the author's cell type",
                     "other": "text labels not recognized as an annotation by "
                              "name; judged from the sampled values",
                     "annotation": ""}[ct_cls]
             if numeric and ct_cls == "annotation":
                 note = "annotation-named but values are bare integers"
-            if not usable:
-                note = ((note + "; ") if note else "") + \
-                    "constant annotation — valid metadata, unavailable for cLISI"
+            if e["n_unique"] < 2:
+                note = ((note + "; ") if note else "") + "constant annotation"
             cell_type.append({"label": e["column"], "kind": "existing",
                               "class": ct_cls, "n_groups": e["n_unique"],
-                              "numeric_labels": numeric,
-                              "usable_for_clisi": usable, "note": note})
+                              "numeric_labels": numeric, "note": note})
         if cls in BATCH_CLASSES and obsprofile.is_grouping_candidate(e):
             note = _pathology(e)
             gs = e["group_sizes"]
@@ -495,12 +490,9 @@ def build_evidence(profile: dict, candidates: dict) -> dict:
 # ------------------------------------------------------- trial verdict rules
 
 def qualifies(m: dict) -> bool:
-    clisi_tol = (PSEUDO_CLISI_DROP_TOL
-                 if m.get("clisi_labels") == "pseudo" else CLISI_DROP_TOL)
     return bool(m.get("harmony_converged")
                 and m.get("ilisi_norm_post") is not None
-                and m["ilisi_norm_post"] - m["ilisi_norm_pre"] >= ILISI_GAIN_MIN
-                and m["clisi_norm_post"] >= m["clisi_norm_pre"] - clisi_tol)
+                and m["ilisi_norm_post"] - m["ilisi_norm_pre"] >= ILISI_GAIN_MIN)
 
 
 def correction_unnecessary(m: dict) -> bool:
@@ -622,14 +614,12 @@ def _candidate_spec(adata, cand: dict, outdir: str) -> str:
 
 
 def _run_trial(args, adata, cand: dict, n_cells: int, trial_no: int,
-               cell_type_spec: str | None, outdir: str, cls: str | None) -> dict:
+               outdir: str, cls: str | None) -> dict:
     spec = _candidate_spec(adata, cand, outdir)
     trial_dir = os.path.join(outdir, f"trial_{trial_no}")
     argv = [args.src, "-o", trial_dir, "--batch-col", spec,
             "--n-cells", str(n_cells), "--seed", str(args.seed)]
-    if cell_type_spec:
-        argv += ["--cell-type-col", cell_type_spec]
-    code = probe.main(argv)
+    code = probe.main(argv, adata=adata)  # the dataset is already in memory: no second read
     with open(os.path.join(trial_dir, "result.json")) as fh:
         pr = json.load(fh)
     m = pr["metrics"]
@@ -645,15 +635,10 @@ def _run_trial(args, adata, cand: dict, n_cells: int, trial_no: int,
             f"for {cand['label']!r}"
         )
     verdict = "rejected" if code == EXIT_REJECTED else trial_verdict(m, cls)
-    return {"batch_col": cand["label"], "spec": spec,
-            "cell_type_col": cell_type_spec, "exit_code": code,
+    return {"batch_col": cand["label"], "spec": spec, "exit_code": code,
             "metrics": {k: m.get(k) for k in
                         ("ilisi_pre", "ilisi_post", "ilisi_norm_pre",
-                         "ilisi_norm_post", "clisi_norm_pre", "clisi_norm_post",
-                         "clisi_labels", "pseudo_label_graph",
-                         "cell_type_missing_sampled",
-                         "cell_type_coverage_sampled", "n_cells_clisi",
-                         "harmony_converged", "n_batches",
+                         "ilisi_norm_post", "harmony_converged", "n_batches",
                          "n_batches_sampled", "pc_regression_r2", "timings")},
             "verdict": verdict, "class": cls,
             "probe_reasons": pr.get("reasons") or [],
@@ -763,28 +748,23 @@ def _cell_type_entry(label: str | None, profile: dict, candidates: dict) -> dict
         return None
     cand = next((c for c in candidates["cell_type"] if c["label"] == label), None)
     return {"label": label, "n_groups": entry["n_unique"],
-            "usable_for_clisi": entry["n_unique"] >= 2,
             "numeric_labels": _numeric_labels(entry),
             "heuristic_class": cand["class"] if cand else classify_column(entry)}
 
 
 def _ct_block(ct: dict | None, classification: dict, source: str,
-              candidates: dict, trials: list) -> dict | None:
+              candidates: dict) -> dict | None:
     if ct is None:
         return None
     evidence = classification.get("cell_type_reason") or ""
     if ct["numeric_labels"]:
         evidence += "; values are bare integers"
-    if not ct["usable_for_clisi"]:
-        evidence += "; constant annotation, not used for cLISI"
+    if ct["n_groups"] < 2:
+        evidence += "; constant annotation"
     others = [c["label"] for c in candidates["cell_type"]
               if c["label"] != ct["label"] and c["class"] != "cluster"]
     if others:
         evidence += f"; other candidates: {', '.join(others)}"
-    if any(t.get("cell_type_col") == ct["label"]
-           and t.get("metrics", {}).get("clisi_labels") == "annotated"
-           for t in trials):
-        evidence += "; used as cLISI labels in the trials"
     return {"value": ct["label"], "kind": "existing",
             "confidence": 0.8 if source == "agent" else 0.6,
             "evidence": evidence.strip("; ")}
@@ -876,8 +856,7 @@ def _run(args, res: dict, classifier) -> int:
     res["candidates"] = candidates
     res["organ"] = identify_organ(profile)   # deterministic, no agent call
     res["thresholds"] = {
-        "ilisi_gain_min": ILISI_GAIN_MIN, "clisi_drop_tol": CLISI_DROP_TOL,
-        "pseudo_clisi_drop_tol": PSEUDO_CLISI_DROP_TOL,
+        "ilisi_gain_min": ILISI_GAIN_MIN,
         "pre_mixed_ilisi": PRE_MIXED_ILISI, "pre_mixed_pcr": PRE_MIXED_PCR,
         "pathological_tiny_group_frac": PATHOLOGICAL_TINY_GROUP_FRAC}
     timings["profile"] = round(time.perf_counter() - t0, 3)
@@ -928,7 +907,6 @@ def _run(args, res: dict, classifier) -> int:
               "cell-type column was not recognized by name; identified from its values",
               candidate=ct["label"], reason=classification["cell_type_reason"])
     _warn_if_null_cell_type(res, ct, candidates)
-    ct_spec = ct["label"] if ct and ct["usable_for_clisi"] else None
 
     def finish(batch_block, ct_block, evidence=None, batch_cand=None, probed=False):
         res["ladder"] = [{"rung": by_label[b["column"]]["rung"], "label": b["column"],
@@ -956,19 +934,19 @@ def _run(args, res: dict, classifier) -> int:
     if args.no_probe:
         _warn(res, "probe_disabled",
               "probe disabled: batch left null; profile and classification produced")
-        return finish(None, _ct_block(ct, classification, source, candidates, trials),
+        return finish(None, _ct_block(ct, classification, source, candidates),
                       "; ".join(f"{b['column']}: {b['reason']}" for b in ranked) or None)
     if not ranked:
         _warn(res, "no_batch_candidate",
               "classifier found no plausible batch structure in obs")
-        return finish(None, _ct_block(ct, classification, source, candidates, trials),
+        return finish(None, _ct_block(ct, classification, source, candidates),
                       classification["notes"] or "no plausible batch column")
     if adata.n_obs < probe.MIN_CELLS:
         reason = (f"dataset has {adata.n_obs} cells (< {probe.MIN_CELLS}); too small "
                   f"for integration trials, so the ranked batch candidates "
                   f"{[b['column'] for b in ranked]} were not probed")
         _warn(res, "dataset_too_small_to_probe", reason)
-        return finish(None, _ct_block(ct, classification, source, candidates, trials), reason)
+        return finish(None, _ct_block(ct, classification, source, candidates), reason)
 
     n_cells = _adaptive_n_cells(candidates, args.n_cells)
     res["metrics"]["probe_n_cells"] = n_cells
@@ -977,7 +955,7 @@ def _run(args, res: dict, classifier) -> int:
         cand = by_label[b["column"]]
         t1 = time.perf_counter()
         trial = _run_trial(args, adata, cand, n_cells, len(trials) + 1,
-                           ct_spec, args.outdir, b.get("class") or cand["class"])
+                           args.outdir, b.get("class") or cand["class"])
         trial["reason"] = b.get("reason", "")
         trials.append(trial)
         timings[f"trial_{len(trials)}"] = round(time.perf_counter() - t1, 3)
@@ -992,8 +970,7 @@ def _run(args, res: dict, classifier) -> int:
             kind = "derived"
         m = trial["metrics"]
         evidence = (f"{b.get('reason', '')}".rstrip(".") + " — probe: " + (
-            f"normalized iLISI {m['ilisi_norm_pre']} → {m['ilisi_norm_post']}, "
-            f"cLISI {m['clisi_norm_pre']} → {m['clisi_norm_post']} ({m['clisi_labels']} labels)"
+            f"normalized iLISI {m['ilisi_norm_pre']} → {m['ilisi_norm_post']}"
             if trial["verdict"] == "adopted" else
             f"already mixed (normalized pre-iLISI {m['ilisi_norm_pre']}, "
             f"PC regression R2 {m.get('pc_regression_r2')})"))
@@ -1011,14 +988,14 @@ def _run(args, res: dict, classifier) -> int:
             _warn(res, "selected_batch_has_missing_values",
                   "selected batch column contains missing values",
                   candidate=cand["label"], missing_frac=cand["missing_frac"])
-        return finish(batch_block, _ct_block(ct, classification, source, candidates, trials),
+        return finish(batch_block, _ct_block(ct, classification, source, candidates),
                       batch_cand=cand, probed=True)
     untried = [b["column"] for b in ranked[len(trials):]]
     reason = "no ranked batch candidate qualified in the probes (" + "; ".join(verdicts) + ")"
     if untried:
         reason += f"; not probed within --max-probes: {untried}"
     _warn(res, "batch_evidence_insufficient", reason)
-    return finish(None, _ct_block(ct, classification, source, candidates, trials), reason, probed=True)
+    return finish(None, _ct_block(ct, classification, source, candidates), reason, probed=True)
 
 
 def main(argv=None, *, classifier="auto") -> int:

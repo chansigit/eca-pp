@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eca-pp"
-version = "0.5.7"
+version = "0.5.8"
 description = "Standardized single-cell preprocessing for the Ensemble Cell Atlas ecosystem"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,11 +20,12 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
 llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
-# harmonypy: any of 0.0.x / 2.x works — _run_harmony dispatches on Z_corr's shape,
-# not its version. Upper bound is only to catch a future major; keep probe torch-free
-# (2.x does not pull torch, which is what the original <0.2 pin was really guarding).
-probe = ["scanpy>=1.10", "harmonypy>=0.0.9,<3", "scikit-learn>=1.1",
-         "leidenalg>=0.10"]
+# brisc computes the probe's PCA and Harmony (0.5.8). The PCA needs pca(scale=False), which is in
+# upstream main from f7b9812 on and in no release yet (PyPI has 0.2.6): we build our own wheel of that
+# commit, unmodified (0.2.7.dev6+gf7b9812, needs glibc >= 2.39; the same wheel eca-rsi's images pin), and
+# hand it to pip beside this extra. harmonypy stays for compute_lisi only (any 0.0.x / 2.x release).
+# scikit-learn and leidenalg left with the cLISI pseudo-labels (0.5.8).
+probe = ["scanpy>=1.10", "brisc>=0.2.7.dev6", "harmonypy>=0.0.9,<3"]
 agent = ["openai-agents>=0.22,<1", "deepseek-harness-sdk>=0.1.2a3",
          "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
 claude = ["claude-agent-sdk>=0.2.152", "anyio>=4.0"]

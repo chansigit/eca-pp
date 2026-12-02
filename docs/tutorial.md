@@ -244,8 +244,7 @@ Claude 在其自身控制台查询;
 `result.json` 的 `billing_url` 会随当前后端给出入口。
 
 probe 的技术故障会返回 exit 1,需要查日志;不会被当作“没有批次证据”的
-成功结果。probe exit 2 才表示该候选被拒绝。计算 cLISI 时排除缺失作者
-标签;有效标签不足时改用 pseudo labels,实际来源记录于 `clisi_labels`。
+成功结果。probe exit 2 才表示该候选被拒绝。
 
 ## 9. 重跑与原始 metadata
 

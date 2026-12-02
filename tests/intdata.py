@@ -1,6 +1,6 @@
 """Synthetic datasets for the integration-probe / identify-columns tests.
 
-Two cell types (disjoint marker genes) so cLISI is meaningful, plus an
+Two cell types (disjoint marker genes), plus an
 optional multiplicative batch effect on a third gene block so the true batch
 column separates in PCA space while a shuffled label does not.
 """

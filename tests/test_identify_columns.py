@@ -79,7 +79,7 @@ def test_no_probe_profiles_and_succeeds_with_null_batch(tmp_path):
 def test_probe_internal_error_is_not_a_scientific_rejection(monkeypatch, tmp_path):
     from eca_pp.probe import cli as probe_cli
 
-    def fail_probe(argv):
+    def fail_probe(argv, adata=None):
         outdir = Path(argv[argv.index("-o") + 1])
         outdir.mkdir(parents=True)
         (outdir / "result.json").write_text(json.dumps({
@@ -106,7 +106,6 @@ def test_scripted_adopt_flow(tmp_path):
     assert res["columns"]["cell_type"]["value"] == "cell_type"
     (trial,) = res["trials"]
     assert trial["verdict"] == "adopted" and trial["metrics"]["harmony_converged"] is True
-    assert trial["metrics"]["clisi_labels"] == "annotated"
     assert res["classification"]["batch_ranked"][0]["column"] == "batch"
     assert len(res["decisions"]) == 1 and res["decisions"][0]["action"] == "classify"
     assert "classification" in res["metrics"]["timings"]
@@ -584,7 +583,7 @@ def test_cell_type_ranking_prefers_annotation_over_clusters(tmp_path):
     assert not any("seurat_clusters" in lab for lab in batch_labels)
 
 
-def test_cluster_column_is_probe_support_not_reported_as_cell_type(tmp_path):
+def test_cluster_column_is_not_reported_as_cell_type(tmp_path):
     n = 600
     src = make_integration_h5ad(tmp_path / "s.h5ad", effect=1.0, obs_extra={
         "leiden": np.array([str(i % 4) for i in range(n)])})
@@ -595,35 +594,20 @@ def test_cluster_column_is_probe_support_not_reported_as_cell_type(tmp_path):
     code, res, _ = run(tmp_path, src, None, "--no-probe")
     assert res["columns"]["cell_type"] is None
     cluster = next(c for c in res["candidates"]["cell_type"] if c["label"] == "leiden")
-    assert cluster["class"] == "cluster" and cluster["usable_for_clisi"]
+    assert cluster["class"] == "cluster"
     warning = next(w for w in res["warnings"] if w["code"] == "cell_type_not_found")
     assert warning["details"]["cluster_columns"] == ["leiden"]
 
 
-def test_classifier_cell_type_choice_drives_trials(tmp_path):
+def test_classifier_cell_type_choice_is_reported(tmp_path):
     n = 600
     src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0, obs_extra={
         "free_annotation": np.array(["alpha", "beta", "gamma"] * (n // 3))})
     clf = ScriptedClassifier(["batch"], "free_annotation", "alpha/beta/gamma look like types")
     code, res, _ = run(tmp_path, src, clf, "--n-cells", 600)
     assert code == 0
-    (trial,) = res["trials"]
-    assert trial["cell_type_col"] == "free_annotation"
     assert res["columns"]["cell_type"]["value"] == "free_annotation"
-    assert "cLISI" in res["columns"]["cell_type"]["evidence"]
     assert "cell_type" in res["columns"]["cell_type"]["evidence"]  # listed as other candidate
-
-
-def test_cell_type_evidence_does_not_claim_pseudo_clisi_used_annotation():
-    from eca_pp.identify_columns.cli import _ct_block
-
-    ct = {"label": "cell_type", "n_groups": 2, "usable_for_clisi": True,
-          "numeric_labels": False, "heuristic_class": "annotation"}
-    trials = [{"cell_type_col": "cell_type", "metrics": {"clisi_labels": "pseudo"}}]
-    block = _ct_block(ct, {"cell_type_reason": "r"}, "agent",
-                      {"cell_type": []}, trials)
-    assert block is not None and block["confidence"] == 0.8
-    assert "used as cLISI labels" not in block["evidence"]
 
 
 def test_classifier_unknown_cell_type_is_ignored(tmp_path):
@@ -631,7 +615,6 @@ def test_classifier_unknown_cell_type_is_ignored(tmp_path):
     clf = ScriptedClassifier(["batch"], "no_such_column", "hallucinated")
     code, res, _ = run(tmp_path, src, clf, "--n-cells", 600)
     assert code == 0
-    assert res["trials"][0]["cell_type_col"] is None  # pseudo-labels instead
     assert res["columns"]["cell_type"] is None
     assert {w["code"] for w in res["warnings"]} >= {
         "invalid_cell_type_choice", "cell_type_not_found"}
@@ -648,13 +631,13 @@ def test_short_ct_alias_and_constant_annotation_are_valid_output(tmp_path):
     assert code == 0
     ct = res["columns"]["cell_type"]
     assert ct["value"] == "ct"
-    assert "not used for cLISI" in ct["evidence"]
+    assert "constant annotation" in ct["evidence"]
 
 
 def test_unnamed_text_column_chosen_from_values_is_accepted(tmp_path):
     """A column the name heuristic cannot place but whose values are
     cell-type names may be named by the classifier; it is then used as the
-    cLISI label column and reported, with a warning noting the promotion."""
+    cell-type column and reported, with a warning noting the promotion."""
     n = 600
     src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0, obs_extra={
         "labels_v2": np.array(["proB", "CDP", "ILC2P.4"] * (n // 3))})
@@ -668,9 +651,6 @@ def test_unnamed_text_column_chosen_from_values_is_accepted(tmp_path):
     listed = next(c for c in clf.seen_states[0]["candidates"]["cell_type"]
                   if c["label"] == "labels_v2")
     assert listed["class"] == "other"
-    (trial,) = res["trials"]
-    assert trial["cell_type_col"] == "labels_v2"
-    assert trial["metrics"]["clisi_labels"] == "annotated"
     assert res["columns"]["cell_type"]["value"] == "labels_v2"
     assert any(w["code"] == "cell_type_identified_from_values" for w in res["warnings"])
     assert not any(w["code"] == "cell_type_not_found" for w in res["warnings"])
@@ -699,7 +679,6 @@ def test_trial_verdict_is_class_blind():
     """2026-09-10: the class a candidate was given (technical/donor/condition/
     other) no longer changes its verdict -- only the metrics do."""
     good = {"harmony_converged": True, "ilisi_norm_pre": 0.1, "ilisi_norm_post": 0.4,
-            "clisi_norm_pre": 0.9, "clisi_norm_post": 0.9, "clisi_labels": "annotated",
             "pc_regression_r2": 0.3}
     mixed = {**good, "ilisi_norm_pre": 0.9, "ilisi_norm_post": 0.9, "pc_regression_r2": 0.01}
     bad = {**good, "ilisi_norm_post": 0.12}
@@ -709,15 +688,15 @@ def test_trial_verdict_is_class_blind():
         assert trial_verdict(bad, cls) == "rejected"
 
 
-def test_pseudo_clisi_uses_weaker_but_still_conservative_veto():
+def test_qualifies_reads_ilisi_only():
+    """0.5.8: cLISI is neither computed nor a condition; on 155 recorded trials it had
+    decided one verdict."""
     from eca_pp.identify_columns.cli import qualifies
-    base = {"harmony_converged": True, "ilisi_norm_pre": 0.1,
-            "ilisi_norm_post": 0.3, "clisi_norm_pre": 0.9,
-            "clisi_norm_post": 0.8}
-    assert not qualifies({**base, "clisi_labels": "annotated"})
-    assert qualifies({**base, "clisi_labels": "pseudo"})
-    assert not qualifies({**base, "clisi_labels": "pseudo",
-                           "clisi_norm_post": 0.7})
+    base = {"harmony_converged": True, "ilisi_norm_pre": 0.1, "ilisi_norm_post": 0.3}
+    assert qualifies(base)
+    assert not qualifies({**base, "ilisi_norm_post": 0.14})
+    assert not qualifies({**base, "harmony_converged": False})
+
 
 
 def test_the_sample_is_the_rung1_column_when_harmony_takes_a_condition(tmp_path):

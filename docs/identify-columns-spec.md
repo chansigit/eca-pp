@@ -74,7 +74,7 @@ result.json 输出 → 退出码汇报);内部只有**一次**模型调用:模�
    聚类(leiden/louvain/seurat_clusters/纯整数)。多列并存时取命名可辨且粒度
    可用者,其余在理由中提及;不存在则 null。
 4. **程序验证**:按阶梯依次 probe(≤ `--max-probes`,默认 4;阶梯见 §10.6),第一个满足
-   "收敛 + iLISI 提升 ≥0.05 + cLISI 不劣化"或"整合前已混合"的候选即为结论;
+   "收敛 + iLISI 提升 ≥0.05"或"整合前已混合"的候选即为结论;
    全部不合格 → `batch: null` + 结构化 warning,不猜测。
 5. 判定跟 class 无关(2026-09-10 撤销此前的 condition/other 一律不采纳规则):
    目标是让同一细胞类型跨样本对齐,不在乎矫正掉的差异是技术噪音还是生物学差异。
@@ -86,7 +86,7 @@ result.json 输出 → 退出码汇报);内部只有**一次**模型调用:模�
 
 ```bash
 eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
-    [--cell-type-col SPEC] [--n-cells 5000] [--n-hvg 2000] [--seed 0]
+    [--n-cells 5000] [--n-hvg 2000] [--seed 0]
 ```
 
 - **抽样**:对每个候选做固定 seed 的分组保留抽样(总量 ≤ n-cells):先为
@@ -98,29 +98,33 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   相应地,**病态预检(§6.1)仅依据全量画像的组规模**,子样本仅用于计算
   整合指标。
 - 流程:抽样 → HVG → PCA → Harmony → 指标。
+  **PCA 与 Harmony 用 brisc 计算**(0.5.8 起)。PCA 仍是 scanpy 的 `scale(max_value=10)` + `pca`:
+  每个 HVG 缩放到零均值、单位方差并截断到 ±10,取 30 个主成分。brisc 的 PCA 是隐式缩放、不能截断,
+  所以先把截断折进稀疏矩阵(只改非零元素,每列的常数项由中心化消去,不生成稠密矩阵),再让 brisc
+  以 `scale=False`(只中心化)做 IRLBA,结果与 scanpy 的截断 PCA 相同。截断不能省:稀疏数据里
+  少数细胞表达的基因 z 值远超 10,不截断时 121 条已记录 trial 中 17 条的判定会变。
+  Harmony 为 brisc 的 Harmony2 默认参数。结果与线程数无关。HVG 仍由 scanpy 选取。
+  identify-columns 在进程内调用 probe 时把已读入的数据集直接传给它(0.5.8 起),每个候选不再
+  重读一遍 h5ad;命令行单独运行时照旧读文件,两种方式指标相同。
+  `metrics.engine` 记录 brisc 版本。
 - **指标**(经 harmonypy `compute_lisi`,无新增依赖):
   - **iLISI**(批次混合度):整合前 / 后,原始值与归一值
     `(iLISI−1)/(n_batches−1)`。整合前 iLISI 已高 → 判定 ②(无需校正);
     整合后的提升量是校正收益的核心信号。
-  - **cLISI**(细胞类型纯度):整合前 / 后,归一
-    `(n_types−cLISI)/(n_types−1)`,衡量细胞类型结构的保持程度(同类
-    聚集、异类分离)。无细胞类型候选列时,在**整合前的 Gaussian 加权
-    exact-sklearn kNN 图上运行 Leiden**(固定 seed 与 resolution)
-    生成伪标签——该构图路径避免每个 probe 子进程重复的 Numba 编译;
-    `clisi_labels: "annotated" | "pseudo"` 与
-    `pseudo_label_graph: "knn_gauss_sklearn"` 如实标注。
-    作者注释存在缺失值时,cLISI 只在非缺失子集上计算;
-    `cell_type_coverage_sampled` 与 `n_cells_clisi` 记录覆盖率和实际样本数。
-    可用注释少于 50 个细胞或只剩一类时改用伪标签。
-    作者注释使用 0.05 的下降容忍度;伪标签是较弱证据,使用 0.15,但明显
-    破坏结构时仍否决候选。
+  - **cLISI 不再计算**(0.5.8 起,owner 2026-12-01):此前要求整合后细胞类型纯度的下降不超过
+    0.05(伪标签 0.15)。155 条已记录的 trial 里它只决定过 1 条判定(3ca Nam2019 的 `sample`,
+    下降 0.058),150 条的整合前 cLISI 已 ≥ 0.99。随之去掉 `--cell-type-col`、Leiden 伪标签和
+    结果里的 `clisi_*`、`cell_type_*`、`n_cells_clisi`、`pseudo_label_graph` 字段;
+    细胞类型列仍照常识别和输出,只是不再传给 probe。
   - `harmony_converged`:**不收敛或运行失败是有效观测结果**(status=ok,
-    如实记录)——它是病态批次的最强信号。
+    如实记录)——它是病态批次的最强信号。0.5.8 起取 brisc 的判据:10 轮内目标函数的
+    相对变化低于 0.01 即收敛(此前为 harmonypy 在 20 轮内报告 Converged)。
   - 画像记录组规模与微组比例;probe 记录批次数、组大小摘要与批次对
     主成分的回归方差(辅助判定 ②)。当前未输出批次×细胞类型混杂度指标。
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
-- 依赖经 extras `[probe]` 安装:scanpy、harmonypy、scikit-learn、
-  leidenalg(伪标签 Leiden 使用)。
+- 依赖经 extras `[probe]` 安装:scanpy、brisc(wheel 需要 glibc ≥ 2.28;需要带 `pca(scale=False)`
+  的版本:PyPI 的 0.2.6 没有,用我们自己从上游主干 f7b9812 原样编译的 wheel)、
+  harmonypy(仅 `compute_lisi`)。
 
 探测方法固定为 Harmony;正式 integration 环节自行选择方法(Harmony /
 scVI / MrVI),批次列的身份判定与层级选择与整合方法无关。已知偏差:对
@@ -155,13 +159,12 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
    校验:批次列须在可探测集内且不重复,cell_type 须是 obs 列、非每细胞唯一、
    非 cluster;不合法的提交连同原因退回模型在同一会话内改正
 ④ 细胞类型列:直接采用分类结果;名字启发式未识别为 annotation 的列被选中时
-   记 `cell_type_identified_from_values`;常量注释仍是有效输出但不用于 cLISI
-⑤ 按阶梯顺序 probe(≤ max-probes,§10.6),首个合格者即结论;
-   cell_type 作为 cLISI 标签列
+   记 `cell_type_identified_from_values`;常量注释仍是有效输出
+⑤ 按阶梯顺序 probe(≤ max-probes,§10.6),首个合格者即结论
 ⑥ 判定写入 result.json;选中派生列时另写值文件(§8)
 ```
 
-- **终止条件**:某候选"收敛 + iLISI 提升显著 + cLISI 不劣化" → 判定 ①;
+- **终止条件**:某候选"收敛 + iLISI 提升显著" → 判定 ①;
   整合前 iLISI 已高 → 判定 ②;batch_ranked 为空 → 判定 ③(`no_batch_candidate`);
   排序内候选均不合格或超出 max-probes → 判定 ④(`batch_evidence_insufficient`)。
 - 细胞数 < probe 下限(300)时不做试验,记 `dataset_too_small_to_probe`,
@@ -207,8 +210,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
                    "excluded": false, "note": "",
                    "nested_within": [ { "column": "", "class": "" } ],
                    "equivalent_to": "先出现的 canonical 候选或缺省" } ],
-    "cell_type": [ { "label": "", "class": "annotation | other | cluster",
-                     "usable_for_clisi": true, "note": "" } ]
+    "cell_type": [ { "label": "", "class": "annotation | other | cluster", "note": "" } ]
   },
   "warnings": [ { "code": "cell_type_not_found",
                    "message": "...", "details": {} } ],
@@ -227,15 +229,9 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   "trials": [ { "batch_col": "",
                 "metrics": { "ilisi_pre": 0.0, "ilisi_post": 0.0,
                              "ilisi_norm_pre": 0.0, "ilisi_norm_post": 0.0,
-                             "clisi_norm_pre": 0.0, "clisi_norm_post": 0.0,
-                             "clisi_labels": "annotated | pseudo",
-                             "pseudo_label_graph": "knn_gauss_sklearn | null",
-                             "cell_type_coverage_sampled": 1.0,
-                             "n_cells_clisi": 5000,
                              "harmony_converged": true,
                              "n_batches": 0, "pc_regression_r2": 0.0,
-                             "timings": { "load": 0.0, "hvg_pca": 0.0,
-                                          "labels": 0.0, "harmony": 0.0,
+                             "timings": { "load": 0.0, "hvg_pca": 0.0, "harmony": 0.0,
                                           "lisi": 0.0, "total": 0.0 } },
                 "verdict": "adopted | rejected | correction_unnecessary | biological",
                 "class": "模型给该候选的类别", "reason": "模型的排序理由",
@@ -271,7 +267,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   `metrics.llm` 中 `calls` 包含失败/超时尝试,
   并分列 `successful_calls` / `failed_calls` / `timeout_calls` /
   `failed_seconds` / `failures`(附账户级账单查询 URL)。
-- 打包:extras `[probe]`(scanpy/harmonypy/scikit-learn/leidenalg)、
+- 打包:extras `[probe]`(scanpy/brisc/harmonypy)、
   `[agent]`(OpenAI + DSH/MCP)、`[openai]`(仅 OpenAI)、`[llm]`(DSH 兼容 extra)、
   `[claude]`(Claude 后端);核心包不引入模型 SDK。
 - 默认 `HARNESS=openai`、`doubao-seed-2-1-turbo-260628`、reasoning=`medium`(`OPENAI_AGENTS_REASONING_EFFORT` 可调;minimal 曾漏看值计数表中的注释列)。
@@ -281,8 +277,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   `parallel_tool_calls=False`,未提交时最多同会话 nudge 两次。
   三个后端在本步骤都只开放校验后的 submit tool,完整证据表放入 prompt。
 - probe exit 2 是候选拒绝;exit 1 或异常退出会使主流程 exit 1、status=error。
-  Harmony 不收敛仍作为试验观测记录。cLISI 排除缺失作者标签,不足时用
-  pseudo labels;只有实际使用 annotated labels 才在输出 evidence 声明使用作者标签。
+  Harmony 不收敛仍作为试验观测记录。
 - 等价候选必须分区与缺失位置都一致才可合并;整数值浮点 group ID 也可
   参与分组,常见整数 QC 指标仍被排除。
 - `batch.tsv` 原子发布。重跑时旧 result.json、batch.tsv、candidates/、trial_N/
@@ -298,7 +293,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
 | 画像:常量列 / 每细胞唯一列 / 均衡分组列 | 字段正确;前两类被预检排除 |
 | 嵌套列对(donor ⊃ lane,合成数据) | relations 正确;候选带 nested_within |
 | 排序验证(合成数据,首选不合格) | 依序 probe,第二候选被采纳;`--max-probes 0` 不试验 |
-| 未按名识别的文本列被模型选为 cell_type | 采纳并用于 cLISI,记 `cell_type_identified_from_values` |
+| 未按名识别的文本列被模型选为 cell_type | 采纳,记 `cell_type_identified_from_values` |
 | barcode 前缀批次(合成数据) | 派生候选被枚举,选中时物化为 TSV |
 | probe:两批次合成数据,真实批次列 vs 打乱标签 | 真实列的 iLISI 提升显著高于打乱标签 |
 | probe:注入批次效应 vs 无效应数据 | 后者整合前 iLISI 已高 → correction_unnecessary |
@@ -307,7 +302,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
 | Agent 不可用 | 确定性 policy 接管并继续,exit 0,warning 完整 |
 | `--no-probe` | batch=null,cell type 尽力识别,exit 0,`probe_disabled` warning |
 | 仅有 cluster、没有作者 annotation | cell_type=null,exit 0,warning 说明原因 |
-| 常量作者 annotation | 正常输出该列,但 probe 改用 pseudo-label |
+| 常量作者 annotation | 正常输出该列 |
 | 分类校验(mock SDK) | 排除列 / 不可探测列 / cluster 列 / 标识符被退回;合法答案通过 |
 | Tabula Muris 实际数据 | 正确识别 channel/mouse.id 类批次列与细胞类型列 |
 

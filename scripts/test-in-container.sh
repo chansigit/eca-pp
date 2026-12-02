@@ -12,11 +12,13 @@ SIF="${1:-${ECA_SIF:-/home/groups/lei/chensj16/eca/images/base/python312-slim.si
 STANCOUNTS_SRC="${STANCOUNTS_SRC:-/home/users/chensj16/s/projects/stancounts}"
 STANGENE_SRC="${STANGENE_SRC:-/home/users/chensj16/s/projects/stangene}"
 PIP_CACHE="${PIP_CACHE:-$SCRATCH/pip-cache}"
+# our build of brisc main at f7b9812 (pca(scale=False) is in no PyPI release yet; see pyproject.toml)
+BRISC_WHEEL="${BRISC_WHEEL:-/home/groups/lei/chensj16/venvs/brisc-eval/wheels/brisc-0.2.7.dev6+gf7b9812-cp312-cp312-manylinux_2_39_x86_64.whl}"
 
 # --cleanenv: no host env leaks in (PYTHONPATH etc.) — the point is purity.
 exec apptainer exec --cleanenv \
-    -B /scratch,/home/users \
-    --env REPO="$REPO",STANCOUNTS_SRC="$STANCOUNTS_SRC",STANGENE_SRC="$STANGENE_SRC",PIP_CACHE="$PIP_CACHE" \
+    -B /scratch,/home/users,"$(dirname "$BRISC_WHEEL")" \
+    --env REPO="$REPO",STANCOUNTS_SRC="$STANCOUNTS_SRC",STANGENE_SRC="$STANGENE_SRC",PIP_CACHE="$PIP_CACHE",BRISC_WHEEL="$BRISC_WHEEL" \
     "$SIF" bash -c '
   set -euo pipefail
   echo "[container] $(python --version) @ $(cat /etc/os-release | grep PRETTY | cut -d= -f2)"
@@ -24,7 +26,7 @@ exec apptainer exec --cleanenv \
   V="$REPO/.ctr-venv/bin"
   echo "[container] pip install from local sources ..."
   "$V/pip" install -q --cache-dir "$PIP_CACHE" \
-      "$STANCOUNTS_SRC" "$STANGENE_SRC" "$REPO[probe,agent]" pytest
+      "$BRISC_WHEEL" "$STANCOUNTS_SRC" "$STANGENE_SRC" "$REPO[probe,agent]" pytest
   cd "$REPO"
   echo "[container] running acceptance suite ..."
   exec "$V/python" -m pytest tests -q

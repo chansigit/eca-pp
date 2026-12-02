@@ -1,4 +1,4 @@
-"""Column SPEC resolution — the `--batch-col` / `--cell-type-col` convention
+"""Column SPEC resolution — the `--batch-col` convention
 shared by every consumer (identify-columns spec §5/§8): a SPEC is either an
 obs column name or the path of a TSV value file (`cell_id<TAB>value`, header
 row optional). Derived columns are exchanged as TSV files; input h5ads are

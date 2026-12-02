@@ -1,16 +1,22 @@
 """integration-probe — the deterministic small-scale integration trial
 (identify-columns spec §5).
 
-A seeded group-preserving subsample → HVG → PCA → Harmony → iLISI/cLISI.
-A non-converging or crashing Harmony run is a LEGITIMATE observation (status
-ok, ``harmony_converged: false``) — it is exactly the pathology this tool
-exists to detect. Heavy dependencies (scanpy/harmonypy) are imported
-lazily and ship in the ``[probe]`` extra.
+A seeded group-preserving subsample → HVG → PCA → Harmony → iLISI.
+PCA and Harmony are computed with brisc. The PCA is scanpy's
+``scale(max_value=10)`` + ``pca``: the clip is folded into the sparse matrix
+first (``_clipped_scaled``), because brisc scales implicitly and cannot clip.
+A non-converging or crashing Harmony run is a
+LEGITIMATE observation (status ok, ``harmony_converged: false``) — it is
+exactly the pathology this tool exists to detect. Heavy dependencies
+(scanpy/brisc/harmonypy) are imported lazily and ship in the ``[probe]`` extra.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import importlib.metadata
+import io
 import logging
 import os
 import sys
@@ -27,28 +33,27 @@ log = logging.getLogger("eca_pp.probe")
 DEFAULT_N_CELLS = 5000
 DEFAULT_N_HVG = 2000
 N_PCS = 30
+SCALE_MAX = 10.0            # sc.pp.scale(max_value=10); the verdict thresholds were set with it
+HARMONY_MAX_ITER = 10       # brisc's default, which eca-rsi's cellgraph.harmony runs
+# Read before brisc is imported: its import widens the affinity mask to every core
+# of the node, and its own default thread count is the node's core count.
+THREADS = max(1, len(os.sched_getaffinity(0)))
 LISI_PERPLEXITY = 30
-LEIDEN_RESOLUTION = 1.0
-PSEUDO_LABEL_GRAPH = "knn_gauss_sklearn"
 MIN_CELLS = 300
 MIN_SAMPLED_PER_BATCH = 5
-MIN_ANNOTATED_CLISI_CELLS = 50
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="eca-pp-integration-probe",
         description="Small-scale integration trial: subsample, run Harmony on "
-                    "the given batch column and report iLISI/cLISI. "
+                    "the given batch column and report its iLISI before and after. "
                     "Diagnoses a batch-column choice; not a production "
                     "integration.")
     p.add_argument("src", help="standardized .h5ad")
     p.add_argument("-o", "--outdir", required=True)
     p.add_argument("--batch-col", required=True, metavar="SPEC",
                    help="obs column name, or a TSV value file (cell_id<TAB>value)")
-    p.add_argument("--cell-type-col", default=None, metavar="SPEC",
-                   help="optional cell-type labels (column or TSV); without it "
-                        "cLISI uses Leiden pseudo-labels")
     p.add_argument("--n-cells", type=int, default=DEFAULT_N_CELLS)
     p.add_argument("--n-hvg", type=int, default=DEFAULT_N_HVG)
     p.add_argument("--seed", type=int, default=0)
@@ -130,10 +135,6 @@ def _norm_ilisi(v: float, n: int) -> float:
     return round((v - 1) / (n - 1), 4) if n > 1 else 0.0
 
 
-def _norm_clisi(v: float, n: int) -> float:
-    return round((n - v) / (n - 1), 4) if n > 1 else 1.0
-
-
 def _pc_regression_r2(pcs: np.ndarray, var_ratio: np.ndarray, batch: pd.Series) -> float:
     """Variance-ratio-weighted one-way ANOVA R^2 of batch on each PC."""
     codes = pd.Categorical(batch.to_numpy()).codes
@@ -152,68 +153,92 @@ def _pc_regression_r2(pcs: np.ndarray, var_ratio: np.ndarray, batch: pd.Series) 
     return round(float((np.asarray(r2) * w).sum() / w.sum()), 4)
 
 
-def _run_harmony(pcs: np.ndarray, batch: pd.Series, seed: int):
-    """(embedding, converged, note) — crash/non-convergence is an observation."""
-    import harmonypy
+def _brisc(n_obs: int, X=None, var=None, obs=None, obsm=None):
+    """A brisc dataset from arrays, built as eca-rsi's cellgraph builds it."""
+    import polars as pl
+    import scipy.sparse as sp
+    from brisc import SingleCell
 
-    records: list[str] = []
+    X = (sp.csr_array((n_obs, 1), dtype=np.float32) if X is None
+         else sp.csr_array(X, dtype=np.float32))
+    var = pl.DataFrame({"_gene": np.arange(X.shape[1]).astype(str), **(var or {})})
+    obs = pl.DataFrame({"_cell": np.arange(n_obs).astype(str), **(obs or {})})
+    return SingleCell(X=X, obs=obs, var=var, obsm=obsm or {},
+                      num_threads=THREADS).skip_qc()
 
-    class _Capture(logging.Handler):
-        def emit(self, rec):  # noqa: D401
-            records.append(rec.getMessage())
 
-    hlog = logging.getLogger("harmonypy")
-    cap = _Capture()
-    hlog.addHandler(cap)
+def _clipped_scaled(X, max_value: float = SCALE_MAX):
+    """Sparse ``Xh`` with X's pattern such that ``Xh + 1 c^T`` equals
+    ``clip(scale(X), -max_value, max_value)``, scale() being scanpy's: zero mean, unit
+    variance (ddof=1), a zero variance left alone.
+
+    ``c`` holds the value every zero entry of a gene takes after scaling and clipping:
+    one constant per column, which a centred PCA removes. So the centred, unscaled PCA
+    of ``Xh`` is the PCA of the clipped scaled matrix, and nothing is densified."""
+    import scipy.sparse as sp
+
+    X = sp.csr_matrix(X, dtype=np.float64)
+    n = X.shape[0]
+    mean = np.asarray(X.mean(axis=0)).ravel()
+    var = (np.asarray(X.multiply(X).mean(axis=0)).ravel() - mean ** 2) * n / (n - 1)
+    std = np.sqrt(np.maximum(var, 0))
+    std[std == 0] = 1
+    zero = np.clip(-mean / std, -max_value, max_value)
+    z = np.clip((X.data - mean[X.indices]) / std[X.indices], -max_value, max_value)
+    return sp.csr_matrix(((z - zero[X.indices]).astype(np.float32), X.indices, X.indptr),
+                         shape=X.shape)
+
+
+def _pca(X, n_comps: int, seed: int) -> np.ndarray:
+    """PCs of the log-normalized cells x genes matrix ``X`` (its highly variable genes):
+    each gene scaled to unit variance and clipped at SCALE_MAX, then brisc's IRLBA with
+    centring only. float32, cells x n_comps; the same for any number of threads."""
+    s = _brisc(X.shape[0], X=_clipped_scaled(X)).with_uns(normalized=True)
     try:
-        meta = pd.DataFrame({"batch": batch.to_numpy()})
-        try:
-            ho = harmonypy.run_harmony(pcs, meta, ["batch"],
-                                       max_iter_harmony=20, random_state=seed)
-        except TypeError:  # older harmonypy without random_state
-            ho = harmonypy.run_harmony(pcs, meta, ["batch"], max_iter_harmony=20)
-        Z = ho.Z_corr
-        if hasattr(Z, "cpu"):  # harmonypy >=0.2 may hand back a torch tensor
-            Z = Z.cpu().numpy()
-        Z = np.asarray(Z)
-        # classic harmonypy returns (n_pcs, n_cells); torch builds (n_cells, n_pcs)
-        post = Z if Z.shape[0] == len(batch) else Z.T
-        if post.shape[0] != len(batch):
-            raise ValueError(f"unexpected Z_corr shape {Z.shape}")
-        converged = any("Converged" in m for m in records)
-        note = "" if converged else "harmony stopped without reporting convergence"
+        # match_parallel: one thread computes what several do
+        s = s.pca(QC_column=None, hvg_column=None, num_PCs=int(n_comps), seed=seed,
+                  scale=False, match_parallel=THREADS == 1)
+    except TypeError as exc:
+        if "scale" not in str(exc):
+            raise
+        raise _Stop(EXIT_ERROR, ["this brisc has no pca(scale=False): it needs a release after "
+                                 "0.2.6, or a build of upstream main from f7b9812 on"]) from exc
+    return np.ascontiguousarray(s.obsm["pca"], dtype=np.float32)
+
+
+def _run_harmony(pcs: np.ndarray, batch: pd.Series, seed: int):
+    """(embedding, converged, note) — crash/non-convergence is an observation.
+
+    brisc's Harmony2 at its defaults. It reports convergence only in its verbose
+    trace: "Reached convergence after N iterations", or "Failed to converge"
+    after HARMONY_MAX_ITER."""
+    try:
+        s = _brisc(len(batch), obs={"batch": batch.to_numpy().astype(str)},
+                   obsm={"pca": np.ascontiguousarray(pcs, dtype=np.float32)})
+        trace = io.StringIO()
+        with contextlib.redirect_stdout(trace):
+            s = s.harmonize(QC_column=None, batch_column="batch", seed=seed,
+                            max_iterations=HARMONY_MAX_ITER, verbose=True)
+        post = np.ascontiguousarray(s.obsm["harmony"], dtype=np.float32)
+        if post.shape != pcs.shape or not np.isfinite(post).all():
+            raise ValueError(f"unusable embedding, shape {post.shape}")
+        converged = "Reached convergence" in trace.getvalue()
+        note = "" if converged else (f"harmony did not converge in "
+                                     f"{HARMONY_MAX_ITER} iterations")
         return post, converged, note
     except Exception as exc:  # noqa: BLE001 - the crash IS the signal
         return None, False, f"harmony raised {type(exc).__name__}: {exc}"
-    finally:
-        hlog.removeHandler(cap)
 
 
-def _pseudo_labels(adata, seed: int) -> pd.Series:
-    """Leiden communities on the PRE-integration kNN graph (spec §5)."""
-    import scanpy as sc
-
-    # At the probe cap (5k cells), exact sklearn neighbors plus Gaussian graph
-    # weights avoid the per-process Numba compilation used by UMAP weights.
-    sc.pp.neighbors(adata, use_rep="X_pca", random_state=seed,
-                    transformer="sklearn", method="gauss")
-    try:
-        sc.tl.leiden(adata, resolution=LEIDEN_RESOLUTION, random_state=seed,
-                     key_added="_pseudo_ct", flavor="leidenalg")
-    except ImportError as exc:
-        raise _Stop(EXIT_ERROR, [f"leiden unavailable: {exc} — install the "
-                                 f"[probe] extra (leidenalg)"])
-    return adata.obs["_pseudo_ct"].astype("string")
-
-
-def _run(args, res: dict) -> int:
+def _run(args, res: dict, adata=None) -> int:
     import anndata as ad
     import scanpy as sc
 
     timings = res["metrics"].setdefault("timings", {})
     t0 = time.perf_counter()
 
-    adata = ad.read_h5ad(args.src)
+    if adata is None:
+        adata = ad.read_h5ad(args.src)
     problem = x_problem(adata.X)
     if problem:
         raise _Stop(EXIT_REJECTED, [problem])
@@ -232,17 +257,9 @@ def _run(args, res: dict) -> int:
     if full_stats["n_batches"] < 2:
         raise _Stop(EXIT_REJECTED, [f"batch column {args.batch_col!r} has a "
                                     f"single group — nothing to correct"])
-    ct_full, ct_kind = (None, "pseudo")
-    if args.cell_type_col:
-        try:
-            ct_full, ct_kind = resolve_spec(adata, args.cell_type_col)[0], "annotated"
-        except ColumnSpecError as exc:
-            raise _Stop(EXIT_REJECTED, [str(exc)])
     if batch_missing.any():
         adata = adata[~batch_missing.to_numpy()].copy()
         batch_full = batch_full.loc[~batch_missing]
-        if ct_full is not None:
-            ct_full = ct_full.loc[~batch_missing]
         res["reasons"].append(
             f"excluded {int(batch_missing.sum())} cells with missing batch labels from the probe")
     if adata.n_obs < MIN_CELLS:
@@ -264,32 +281,10 @@ def _run(args, res: dict) -> int:
                                     "raise --n-cells"])
 
     sc.pp.highly_variable_genes(A, n_top_genes=min(args.n_hvg, A.n_vars - 1))
-    A = A[:, A.var.highly_variable].copy()
-    sc.pp.scale(A, max_value=10)
-    n_comps = min(N_PCS, A.n_obs - 1, A.n_vars - 1)
-    sc.tl.pca(A, n_comps=n_comps, svd_solver="arpack", random_state=args.seed)
-    pre = A.obsm["X_pca"]
+    hvg = A.var.highly_variable.to_numpy()
+    n_comps = min(N_PCS, A.n_obs - 1, int(hvg.sum()) - 1)
+    pre = _pca(A.X[:, hvg], n_comps, args.seed)
     timings["hvg_pca"] = round(time.perf_counter() - t0, 3); t0 = time.perf_counter()
-
-    ct_mask = np.ones(n_keep, dtype=bool)
-    ct_missing = 0
-    if ct_full is not None:
-        sampled_ct = ct_full.iloc[idx]
-        ct_mask = sampled_ct.notna().to_numpy()
-        ct_missing = int((~ct_mask).sum())
-        ct = sampled_ct.iloc[np.flatnonzero(ct_mask)]
-        if len(ct) < MIN_ANNOTATED_CLISI_CELLS or ct.nunique() < 2:
-            res["reasons"].append(
-                "too few non-missing author cell-type labels for cLISI; "
-                "used pre-integration Leiden pseudo-labels instead"
-            )
-            ct = _pseudo_labels(A, args.seed)
-            ct_mask = np.ones(n_keep, dtype=bool)
-            ct_kind = "pseudo"
-    else:
-        ct = _pseudo_labels(A, args.seed)
-    n_t = int(ct.nunique())
-    timings["labels"] = round(time.perf_counter() - t0, 3); t0 = time.perf_counter()
 
     post, converged, note = _run_harmony(pre, batch, args.seed)
     timings["harmony"] = round(time.perf_counter() - t0, 3); t0 = time.perf_counter()
@@ -298,43 +293,29 @@ def _run(args, res: dict) -> int:
     m["harmony_converged"] = converged
     if note:
         res["reasons"].append(note)
-    m["pc_regression_r2"] = _pc_regression_r2(
-        pre, A.uns["pca"]["variance_ratio"], batch)
+    m["pc_regression_r2"] = _pc_regression_r2(pre, pre.var(axis=0), batch)
+    m["engine"] = f"brisc {importlib.metadata.version('brisc')}"
     ilisi_pre = _lisi_median(pre, batch)
-    clisi_pre = _lisi_median(pre[ct_mask], ct)
     m.update({"ilisi_pre": round(ilisi_pre, 3),
               "ilisi_norm_pre": _norm_ilisi(ilisi_pre, n_b),
-              "clisi_norm_pre": _norm_clisi(clisi_pre, n_t),
-              "clisi_labels": ct_kind, "n_cell_types": n_t})
-    if ct_full is not None:
-        m["cell_type_missing_sampled"] = ct_missing
-        m["cell_type_coverage_sampled"] = round(
-            (n_keep - ct_missing) / n_keep, 4
-        )
-    m["n_cells_clisi"] = len(ct)
-    if ct_kind == "pseudo":
-        m["pseudo_label_graph"] = PSEUDO_LABEL_GRAPH
+              "ilisi_post": None, "ilisi_norm_post": None})
     if post is not None:
         ilisi_post = _lisi_median(post, batch)
-        clisi_post = _lisi_median(post[ct_mask], ct)
         m.update({"ilisi_post": round(ilisi_post, 3),
-                  "ilisi_norm_post": _norm_ilisi(ilisi_post, n_b),
-                  "clisi_norm_post": _norm_clisi(clisi_post, n_t)})
-        timings["lisi"] = round(time.perf_counter() - t0, 3)
-    else:
-        m.update({"ilisi_post": None, "ilisi_norm_post": None,
-                  "clisi_norm_post": None})
-        timings["lisi"] = round(time.perf_counter() - t0, 3)
+                  "ilisi_norm_post": _norm_ilisi(ilisi_post, n_b)})
+    timings["lisi"] = round(time.perf_counter() - t0, 3)
 
     res["status"] = "ok"
     return EXIT_OK
 
 
-def main(argv=None) -> int:
+def main(argv=None, adata=None) -> int:
+    """``adata``: the dataset at ``src`` when the caller already holds it in memory
+    (identify-columns, once per candidate); it is read from, never modified."""
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(levelname)s %(name)s: %(message)s")
-    params = {"batch_col": args.batch_col, "cell_type_col": args.cell_type_col,
+    params = {"batch_col": args.batch_col,
               "n_cells": args.n_cells, "n_hvg": args.n_hvg, "seed": args.seed}
     res = new_result("integration_probe", os.path.abspath(args.src), params)
 
@@ -343,7 +324,7 @@ def main(argv=None) -> int:
         from eca_pp.core.run_outputs import archive_outputs
 
         archive_outputs(args.outdir, "integration_probe", args.src)
-        code = _run(args, res)
+        code = _run(args, res, adata)
     except _Stop as stop:
         res["status"] = "rejected"
         res["rejected_at"] = "input"
