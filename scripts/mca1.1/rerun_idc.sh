@@ -52,7 +52,7 @@ finish() {
 trap finish EXIT
 [ -d "\$WORK/identify_columns" ] && mv "\$WORK/identify_columns" "\$WORK/identify_columns.prev-$stamp"
 echo "== identify-columns (re-run) \$WORK/standardize/standardized.h5ad"
-bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" \\
+eca-pp identify-columns "\$WORK/standardize/standardized.h5ad" \\
      -o "\$WORK/identify_columns" --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?
 echo "identify-columns exit=\$rc" | tee -a status.txt

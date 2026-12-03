@@ -96,13 +96,13 @@ finish() {
 trap finish EXIT
 
 echo "== standardize \$SRC"
-bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species $flags
+eca-pp standardize "\$SRC" -o "\$WORK/standardize" --species $species $flags
 rc=\$?
 echo "standardize exit=\$rc" | tee -a status.txt
 [ \$rc -eq 0 ] || exit \$rc
 
 echo "== identify-columns"
-bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" \\
+eca-pp identify-columns "\$WORK/standardize/standardized.h5ad" \\
      -o "\$WORK/identify_columns" --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?
 echo "identify-columns exit=\$rc" | tee -a status.txt

@@ -10,6 +10,7 @@
 # Not in the image: the claude and deepseek harnesses (HARNESS=openai, the default, is in), the test extra.
 #
 #   bash container/build-image.sh v0.6.1     # eca-pp at that tag -> $OUT/eca-pp-0.6.1.sif
+# A release: tag, build its image, then name the image in ~/.local/bin/eca-pp (IMAGE=), which is production.
 # Settings: STANGENE, STANCOUNTS (commits; default HEAD of the checkouts in $SRC), OUT (images directory), WORK
 # (build directory; default the job's local disk). Run inside a job: a 1.5 GB install, a pack and the test suite.
 set -euo pipefail

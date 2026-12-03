@@ -92,10 +92,10 @@ echo "job=\${SLURM_JOB_ID:-local} node=\$(hostname) start=\$(date -Is)" | tee -a
 finish() { local rc=\$?; echo "end=\$(date -Is) exit=\$rc" | tee -a status.txt; rsync -a "\$WORK"/ "\$OAK_OUT"/; exit \$rc; }
 trap finish EXIT
 echo "== standardize \$SRC"
-bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species
+eca-pp standardize "\$SRC" -o "\$WORK/standardize" --species $species
 rc=\$?; echo "standardize exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
 echo "== identify-columns"
-bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" -o "\$WORK/identify_columns" --platform split-pool --model "\$ECA_PP_AGENT_MODEL"
+eca-pp identify-columns "\$WORK/standardize/standardized.h5ad" -o "\$WORK/identify_columns" --platform split-pool --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?; echo "identify-columns exit=\$rc" | tee -a status.txt; exit \$rc
 EOF
   n=$((n+1))

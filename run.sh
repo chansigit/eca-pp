@@ -21,8 +21,10 @@
 # (override with DSH_BIN), or HARNESS=claude for Claude Agent SDK;
 # ECA_PP_CLAUDE_CLI may point at an npm-installed Claude CLI on old glibc hosts.
 #
-# ALWAYS run on a compute node, never the login node. `eca-pp` on PATH (~/.local/bin/eca-pp) is this
-# file: `eca-pp run ...` and `bash run.sh run ...` are the same thing.
+# This file runs the code of its own checkout (development, tests). Production is the image of a release
+# (owner 2026-12-03): `eca-pp` on PATH (~/.local/bin/eca-pp) runs eca/images/eca-pp-<version>.sif, built by
+# container/build-image.sh; `eca-pp CMD ...` takes the same commands as `bash run.sh CMD ...` but test and python.
+# ALWAYS run on a compute node, never the login node:
 #   bash run.sh run IN.h5ad -o OUT [options of the two steps]   # standardize, then identify-columns
 #   bash run.sh standardize SRC.h5ad -o OUTDIR [--min-cells N ...]
 #   bash run.sh subset PRODUCT_DIR -o OUTDIR [--obs COL=VALUE ...] [--min-genes N] [--min-counts N]
