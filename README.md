@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/eca-pp-logo.svg" alt="ECA-PP logo: scattered cells organized into a consistent atlas" width="160" height="160">
+  <img src="assets/eca-pp-logo.svg" alt="ECA-PP logo: cells of every size and colour pass one gate and leave as one even grid" width="160" height="160">
 </p>
 
 <h1 align="center">ECA-PP: Standardized Single-Cell Preprocessing</h1>

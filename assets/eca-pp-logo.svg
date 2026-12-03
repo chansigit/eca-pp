@@ -1,83 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
   <title id="title">ECA-PP</title>
-  <desc id="desc">Scattered cells flow into an ordered three-by-three atlas, representing consistent preprocessing of diverse single-cell datasets.</desc>
+  <desc id="desc">Cells of every size and colour pass one gate and leave as one even grid.</desc>
   <defs>
-    <linearGradient id="surface" x1="24" y1="12" x2="228" y2="256" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#143A46"/>
-      <stop offset="1" stop-color="#071E2A"/>
+    <clipPath id="tile-shape"><rect x="12" y="10" width="232" height="232" rx="54"/></clipPath>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="24"/></filter>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#0B3B3A" flood-opacity=".25"/>
+    </filter>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity=".66"/><stop offset="1" stop-color="#E9FFF9" stop-opacity=".34"/>
     </linearGradient>
-    <linearGradient id="rim" x1="24" y1="0" x2="220" y2="256" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#9FEADD" stop-opacity=".45"/>
-      <stop offset=".5" stop-color="#5DCDBB" stop-opacity=".08"/>
-      <stop offset="1" stop-color="#88E9DF" stop-opacity=".22"/>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity=".95"/><stop offset=".55" stop-color="#FFFFFF" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#C4F5EA" stop-opacity=".7"/>
     </linearGradient>
-    <linearGradient id="cells" x1="124" y1="80" x2="210" y2="180" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#C5F9E6"/>
-      <stop offset=".48" stop-color="#6AE0BD"/>
-      <stop offset="1" stop-color="#2BBFAE"/>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#47D8BF"/><stop offset="1" stop-color="#138F80"/>
     </linearGradient>
-    <linearGradient id="flow" x1="60" y1="128" x2="138" y2="128" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#7DDCD1" stop-opacity=".08"/>
-      <stop offset="1" stop-color="#7DDCD1" stop-opacity=".55"/>
-    </linearGradient>
-    <radialGradient id="light" cx=".76" cy=".34" r=".72">
-      <stop stop-color="#52CDB6" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#52CDB6" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-
-  <!-- A self-contained dark tile keeps the mark legible on either page theme. -->
-  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#surface)"/>
-  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#light)"/>
-  <rect x="5" y="5" width="246" height="246" rx="55" fill="none" stroke="url(#rim)" stroke-width="2"/>
-
-  <!-- Varied input positions converge on three consistent output rows. -->
-  <g fill="none" stroke="url(#flow)" stroke-width="2" stroke-linecap="round">
-    <path d="M54 88C91 88 95 96 138 96"/>
-    <path d="M82 66C105 66 109 96 138 96"/>
-    <path d="M78 124C102 124 113 128 138 128"/>
-    <path d="M50 154C91 154 103 160 138 160"/>
-    <path d="M82 190C107 190 107 160 138 160"/>
-  </g>
-
-  <!-- Organic source cells; the solid nuclei remain visible at small sizes. -->
-  <g fill="#70C9C6" fill-opacity=".09" stroke="#82DCD2" stroke-opacity=".65" stroke-width="1.5">
-    <circle cx="54" cy="88" r="11"/>
-    <circle cx="82" cy="66" r="8"/>
-    <circle cx="78" cy="124" r="13"/>
-    <circle cx="50" cy="154" r="8"/>
-    <circle cx="82" cy="190" r="10"/>
-  </g>
-  <g fill="#A8EBDD">
-    <circle cx="54" cy="88" r="3.5"/>
-    <circle cx="82" cy="66" r="2.5"/>
-    <circle cx="78" cy="124" r="4"/>
-    <circle cx="50" cy="154" r="2.5"/>
-    <circle cx="82" cy="190" r="3"/>
-  </g>
-
-  <!-- The atlas grid: equal spacing expresses a shared preprocessing standard. -->
-  <rect x="117" y="74" width="106" height="108" rx="23" fill="#7AE6CC" fill-opacity=".04" stroke="#91E7D5" stroke-opacity=".16"/>
-  <g fill="url(#cells)">
-    <circle cx="138" cy="96" r="9"/>
-    <circle cx="170" cy="96" r="9"/>
-    <circle cx="202" cy="96" r="9"/>
-    <circle cx="138" cy="128" r="9"/>
-    <circle cx="170" cy="128" r="9"/>
-    <circle cx="202" cy="128" r="9"/>
-    <circle cx="138" cy="160" r="9"/>
-    <circle cx="170" cy="160" r="9"/>
-    <circle cx="202" cy="160" r="9"/>
-  </g>
-  <g fill="#103F43" fill-opacity=".55">
-    <circle cx="138" cy="96" r="2.5"/>
-    <circle cx="170" cy="96" r="2.5"/>
-    <circle cx="202" cy="96" r="2.5"/>
-    <circle cx="138" cy="128" r="2.5"/>
-    <circle cx="170" cy="128" r="2.5"/>
-    <circle cx="202" cy="128" r="2.5"/>
-    <circle cx="138" cy="160" r="2.5"/>
-    <circle cx="170" cy="160" r="2.5"/>
-    <circle cx="202" cy="160" r="2.5"/>
-  </g>
+  <!-- A translucent tile: the page shows through, softly coloured by the light behind the glass. -->
+  <rect x="12" y="10" width="232" height="232" rx="54" fill="#8BDCCB" fill-opacity=".3" filter="url(#shadow)"/>
+  <g clip-path="url(#tile-shape)"><g filter="url(#blur)">
+    <circle cx="62" cy="66" r="72" fill="#3FD3B8" fill-opacity=".7"/>
+    <circle cx="214" cy="206" r="84" fill="#5FB4F0" fill-opacity=".5"/>
+    <circle cx="206" cy="48" r="52" fill="#A99BF5" fill-opacity=".35"/>
+  </g></g>
+  <rect x="12" y="10" width="232" height="232" rx="54" fill="url(#glass)"/>
+  <rect x="13" y="11" width="230" height="230" rx="53" fill="none" stroke="url(#edge)" stroke-width="2"/>
+  <circle cx="52.0" cy="84.0" r="9.0" fill="#EE7B57"/>
+  <circle cx="80.0" cy="62.0" r="6.0" fill="#EDB22E"/>
+  <circle cx="72.0" cy="110.0" r="11.0" fill="#8E7CF0"/>
+  <circle cx="46.0" cy="138.0" r="6.0" fill="#4B9FE6"/>
+  <circle cx="84.0" cy="148.0" r="8.0" fill="#EDB22E"/>
+  <circle cx="58.0" cy="176.0" r="10.0" fill="#3CC9AE"/>
+  <circle cx="86.0" cy="194.0" r="5.0" fill="#EE7B57"/>
+  <rect x="112" y="58" width="9" height="136" rx="4.5" fill="url(#teal)"/>
+  <circle cx="148.0" cy="90.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="172.0" cy="90.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="196.0" cy="90.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="220.0" cy="90.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="148.0" cy="114.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="172.0" cy="114.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="196.0" cy="114.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="220.0" cy="114.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="148.0" cy="138.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="172.0" cy="138.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="196.0" cy="138.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="220.0" cy="138.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="148.0" cy="162.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="172.0" cy="162.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="196.0" cy="162.0" r="8.0" fill="url(#teal)"/>
+  <circle cx="220.0" cy="162.0" r="8.0" fill="url(#teal)"/>
 </svg>
