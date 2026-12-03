@@ -114,7 +114,8 @@ def prune_obs(obs: pd.DataFrame, keep=()) -> dict:
         first = seen.setdefault(key, col)
         if first != col and col not in keep and v.equals(_compared(obs[first])):
             duplicate[col] = first
-    obs.drop(columns=[*all_missing, *duplicate], inplace=True)
+    for col in (*all_missing, *duplicate):  # in place; DataFrame.drop(inplace=True) is deprecated in pandas 3.1
+        del obs[col]
     return {"obs_all_missing": [str(c) for c in all_missing],
             "obs_duplicate": {str(c): str(k) for c, k in duplicate.items()}}
 
