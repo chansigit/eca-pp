@@ -215,6 +215,11 @@ owner 2026-12-02 决定:产物尽可能小。512 个 0.5.x 产物共 894 GB,其�
   - 全缺失的列:每个值都是 NaN / 空 / `NA` / `None` 等(`core.values.normalize_missing` 的拼写表)。
     整列是 `unknown`、`not reported` 这类占位文字的**不算**,保留(作者给的信息)。
   - 重复列:与更靠前的列取值完全相同(数值按 float64 比,其余按文本比),保留先出现的。
+    owner 2026-12-02 看过对已有 512 个产物 obs 的普查后确认保留本规则:254 个产物、568 列被删,
+    共省 212 MB,大头是重复的细胞条码列和计数列(tome-mouse、mouse-pansci、ma-devheart)。
+    后果:identify-columns 的结果按列名指向 obs,**重跑 standardize 之后要跟着重跑 identify-columns**;
+    现有 454 个结果里有 36 个指定的列会被本规则删掉(如 Tabula Sapiens 的 `10X_run`,它与 `sample_id`
+    相同且排在后面),不重跑的话 eca-rsi 取不到该列,拒收这个源。
     **常数列不参与**:两个常数列是两个字段各有一个值,不是重复;常数列一律保留。
   - 四个 QC 列永远保留,并且算最靠前:与 QC 列相同的源列被删(如等于 `total_counts` 的 `nCount_RNA`)。
 - **uns**:只留标量与文本(标题、DOI 这类),和本步的溯源 `eca_pp_standardize`;
