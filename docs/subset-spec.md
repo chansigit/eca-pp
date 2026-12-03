@@ -44,6 +44,7 @@
 - 输出只有 X、obs、var、uns：源文件里后来被加进去的 layers、obsm、obsp、varm 不带走，
   名字记在 `metrics.dropped`。
 - obs 的删列规则与 standardize 相同（§5.6）：在子集里变成全缺失的列、变成重复的列被删掉并入账。
+  0.6.1 起文本列的空值同样写成 `"missing"`（`metrics.obs_empty_filled`；0.6.0 的源产物没填过的，在这里补上）。
 - `--counts-only`：0.6.0 起没有作用（产物本来就只有 counts），保留这个参数是为了旧的调用不报错。
 
 ## 4. result.json

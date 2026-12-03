@@ -1,9 +1,9 @@
 #!/bin/bash
 # Generate one self-contained sbatch script per h5ad in an Oak dataset directory.
-# Each job: standardize -> fill empty batch strings with "missing" -> identify-columns,
+# Each job: standardize -> identify-columns,
 # writes on $SCRATCH, syncs results back to Oak next to the source data.
 # Scripts live on the Oak side too:  <dataset>/eca-pp/jobs/<organ>.sbatch
-# (plus copies of gen.sh / submit_all.sh / status.sh / fill_missing.py).
+# (plus copies of gen.sh / submit_all.sh / status.sh).
 #
 #   bash scripts/tabula-muris/gen.sh <dataset-dir> <species> [extra standardize flags...]
 #   bash scripts/tabula-muris/gen.sh tabula-muris-senis-drop mm
@@ -36,7 +36,7 @@ src_dir="$OAK_BASE/$ds"
 short="${ds#tabula-}"                       # job-name prefix
 jobs="$src_dir/eca-pp/jobs"
 mkdir -p "$jobs"
-cp "$HERE"/gen.sh "$HERE"/submit_all.sh "$HERE"/status.sh "$HERE"/fill_missing.py "$HERE"/update_tracker.py "$jobs"/
+cp "$HERE"/gen.sh "$HERE"/submit_all.sh "$HERE"/status.sh "$HERE"/update_tracker.py "$jobs"/
 
 n=0
 for f in "$src_dir"/*.h5ad; do
@@ -84,12 +84,6 @@ echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species $extra_std
 rc=\$?
 echo "standardize exit=\$rc" | tee -a status.txt
-[ \$rc -eq 0 ] || exit \$rc
-
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?
-echo "fill-missing exit=\$rc" | tee -a status.txt
 [ \$rc -eq 0 ] || exit \$rc
 
 echo "== identify-columns"

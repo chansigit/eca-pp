@@ -174,6 +174,35 @@ def test_heavy_drop_flags_needs_review(tmp_path):
     assert code == EXIT_OK and res["status"] == "needs_review"
     assert any("unmappable" in r for r in res["reasons"])
 
+def test_heavy_drop_of_placeholder_names_is_not_flagged(tmp_path):
+    # 42% unmappable again, but the names are an annotation's placeholders for genes without a symbol
+    # (clone-based names, a duplicate suffix, bare Ensembl IDs): an old annotation, nothing to review.
+    # (RP99- and XC are no library and no accession prefix: stangene 0.6 maps the real clone names)
+    n_real, n_junk = 5500, 4000
+    syms, ids = ref_genes("human", n_real)
+    junk = ([f"RP99-{i}P13.{i % 20 + 1}" for i in range(1500)] + [f"XC{i:06d}.{i % 9 + 1}" for i in range(1500)]
+            + [f"FAKEGENE{i:05d}.1" for i in range(250)] + [f"FAKEGENE{i:05d}-1" for i in range(250)]
+            + [f"ENSG{90000000000 + i}" for i in range(500)])
+    src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(make_counts(g=n_real + n_junk)),
+                     var_names=list(syms) + junk, gene_ids=list(ids) + [""] * n_junk)
+    code, res = run_cli(tmp_path, src)
+    h = res["metrics"]["harmonization"]
+    assert code == EXIT_OK and res["status"] == "ok" and not res["reasons"]
+    assert sum(h["genes_dropped"].values()) == n_junk and h["genes_unmappable_placeholder_named"] == n_junk
+
+
+def test_ids_of_another_species_are_no_placeholders(tmp_path):
+    # the same 42%, as mouse Ensembl IDs in a run told it is human: the species call is what to look at
+    n_real, n_junk = 5500, 4000
+    syms, ids = ref_genes("human", n_real)
+    src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(make_counts(g=n_real + n_junk)),
+                     var_names=list(syms) + [f"ENSMUSG{90000000000 + i}" + ".3" * (i % 2) for i in range(n_junk)],
+                     with_ids=False)
+    code, res = run_cli(tmp_path, src, "--species", "hs")
+    assert code == EXIT_OK and res["status"] == "needs_review" and "unmappable" in res["reasons"][0]
+    assert res["metrics"]["harmonization"]["genes_unmappable_placeholder_named"] == 0
+
+
 def test_drop_below_gate_rejects(tmp_path):
     n_real, n_junk = 4000, 3000  # passes the pre-gate (7000), fails after dropping
     syms, ids = ref_genes("human", n_real)
@@ -195,7 +224,7 @@ def test_qc_values_exact(tmp_path):
                        [2, 0, 8, 90]], dtype=np.float32)
     src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(counts),
                      var_names=names, with_ids=False)
-    code, res = run_cli(tmp_path, src, "--no-gate", "--species", "hs")
+    code, res = run_cli(tmp_path, src, "--no-ncell-ngene-gate", "--species", "hs")
     assert code == EXIT_OK
     q = res["metrics"]["qc"]
     assert q["n_mt_genes"] == 1 and q["n_hb_genes"] == 1
@@ -303,6 +332,21 @@ def test_features_of_one_gene_are_summed_on_the_species_gene_list(tmp_path):
     assert set(merged["n_cells_2plus"]) == {int(((c[:, 0] > 0) & (c[:, G] > 0)).sum())}
 
 
+def test_old_clone_name_joins_the_gene_it_named(tmp_path):
+    # stangene 0.6: the name an old GENCODE release gave a gene maps to that gene's symbol of today
+    syms, _ = ref_genes("human", G)
+    assert "TRDN-AS1" not in syms
+    c = make_counts(g=G + 2)
+    src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(c), var_names=[*syms, "TRDN-AS1", "RP11-532N4.2"],
+                     with_ids=False)
+    code, res = run_cli(tmp_path, src, "--species", "human")
+    assert code == EXIT_OK and res["metrics"]["harmonization"]["genes_dropped_frac"] == 0
+    out = ad.read_h5ad(res["output"])
+    np.testing.assert_array_equal(out[:, "TRDN-AS1"].X.toarray().ravel(), c[:, G] + c[:, G + 1])
+    merged = pd.read_csv(tmp_path / "out" / "merged_genes.csv.gz")
+    assert list(merged["mapping_status"]) == ["exact_symbol", "annotation_name"]
+
+
 def test_obs_columns_that_say_nothing_more_are_dropped(tmp_path):
     c = make_counts()
     donor = np.array(["d1", "d2", "d3"] * (N // 3))
@@ -319,6 +363,27 @@ def test_obs_columns_that_say_nothing_more_are_dropped(tmp_path):
     assert d["obs_duplicate"] == {"donor_again": "donor", "n_umi": "total_counts"}
     cols = set(ad.read_h5ad(res["output"]).obs.columns)
     assert cols == {"donor", "tissue", "organ", "unknown", *QC_COLS}
+
+
+def test_empty_values_of_text_columns_become_missing(tmp_path):
+    c = make_counts()
+    i = np.arange(N)
+    obs = {"donor": np.where(i % 3 == 0, "", "d1").astype(object),                    # blank text
+           "channel": pd.Categorical(np.where(i % 4 == 0, None, "c1")),                # a categorical with gaps
+           "note": np.where(i % 2 == 0, "NA", "x").astype(object),                     # another spelling: stays
+           "age": np.where(i % 5 == 0, np.nan, 30.0),                                  # a number keeps its NaN
+           "complete": ["a", "b", "c"] * (N // 3)}
+    src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(c), obs=obs)
+    code, res = run_cli(tmp_path, src)
+    assert code == EXIT_OK
+    n_donor, n_channel = int((i % 3 == 0).sum()), int((i % 4 == 0).sum())
+    assert res["metrics"]["obs_empty_filled"] == {"value": "missing", "columns": {"donor": n_donor, "channel": n_channel}}
+    out = ad.read_h5ad(res["output"])
+    assert (out.obs["donor"] == "missing").sum() == n_donor and (out.obs["channel"] == "missing").sum() == n_channel
+    assert not out.obs[["donor", "channel"]].isna().any().any()
+    assert (out.obs["note"] == "NA").sum() == N // 2 and out.obs["age"].isna().sum() == int((i % 5 == 0).sum())
+    record = out.uns["eca_pp_standardize"]["obs_empty_filled"]
+    assert record["value"] == "missing" and dict(record["columns"]) == {"donor": n_donor, "channel": n_channel}
 
 
 def test_as_counts_reads_every_value():

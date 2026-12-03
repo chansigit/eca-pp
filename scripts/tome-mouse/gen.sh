@@ -2,7 +2,7 @@
 # Generate one self-contained sbatch script per h5ad in an Oak dataset directory,
 # sizing memory / CPUs / walltime per file from the nnz of X (read via h5ls, no python).
 # Same job body as scripts/tabula-muris/gen.sh:
-#   standardize -> fill empty batch strings with "missing" -> identify-columns,
+#   standardize -> identify-columns,
 # writes on $SCRATCH, syncs results back to Oak next to the source data.
 # Scripts live on the Oak side too:  <dataset>/eca-pp/jobs/<stage>.sbatch
 #
@@ -16,7 +16,7 @@
 #          calibrated on tome-mouse MaxRSS: 442M nnz -> 40 GB, 252M -> 23 GB, 216M -> 20 GB
 #   cpus = max(8, ceil(mem / 8))                               (normal partition: <= 8 GB/core)
 #   time = 04:00:00 if mem <= 64 GB else 08:00:00              (442M nnz ran in 18 min)
-#   samples with < 100 cells get --no-gate (standardize's default min-cells gate would
+#   samples with < 100 cells get --no-ncell-ngene-gate (standardize's default min-cells gate would
 #   reject them with exit 2; these early-stage samples are deliberately tiny)
 set -euo pipefail
 
@@ -42,7 +42,7 @@ src_dir="$OAK_BASE/$ds"
 short="${ds#tabula-}"
 jobs="$src_dir/eca-pp/jobs"
 mkdir -p "$jobs"
-cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$TM"/fill_missing.py "$jobs"/
+cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$jobs"/
 
 ml load hdf5/1.14.4 2>/dev/null || true
 command -v h5ls >/dev/null || { echo "h5ls not found (ml load hdf5)" >&2; exit 2; }
@@ -58,7 +58,7 @@ for f in "$src_dir"/*.h5ad; do
   cpus=$(( (mem + 7) / 8 )); [ $cpus -lt 8 ] && cpus=8
   if [ $mem -le 64 ]; then time=04:00:00; else time=08:00:00; fi
   flags="$extra_std"
-  if [ -n "$cells" ] && [ "$cells" -lt 100 ]; then flags="$flags --no-gate"; fi
+  if [ -n "$cells" ] && [ "$cells" -lt 100 ]; then flags="$flags --no-ncell-ngene-gate"; fi
   printf "%-8s %10s %12s %5sG %5s %9s %s\n" "$sample" "$cells" "$nnz" "$mem" "$cpus" "$time" "${flags:-}"
 
   work="$WORK_BASE/$ds/$sample"
@@ -102,12 +102,6 @@ echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species $flags
 rc=\$?
 echo "standardize exit=\$rc" | tee -a status.txt
-[ \$rc -eq 0 ] || exit \$rc
-
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?
-echo "fill-missing exit=\$rc" | tee -a status.txt
 [ \$rc -eq 0 ] || exit \$rc
 
 echo "== identify-columns"

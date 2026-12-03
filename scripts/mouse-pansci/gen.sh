@@ -13,7 +13,7 @@
 # PanSci is EasySci-RNA (combinatorial indexing): identify-columns runs with --platform split-pool, so the
 # plate wells (`batch`) and the RT-well barcode segments are never a batch.
 #
-# Same job body as scripts/uniChondro/gen.sh: standardize -> fill_missing -> identify-columns,
+# Same job body as scripts/uniChondro/gen.sh: standardize -> identify-columns,
 # work on $SCRATCH, rsync back to <ds>/eca-pp/<organ>.
 #
 #   mem  : clamp(16 GB + nnz(X) * 0.12 GB per 1e6, 32, 200)  — X only, no counts layer
@@ -38,7 +38,7 @@ ds=mouse-pansci
 ds_dir="$OAK_BASE/$ds"
 jobs="$ds_dir/eca-pp/jobs"
 mkdir -p "$jobs"
-[ -f "$jobs/gen.sh" ] || cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$TM"/fill_missing.py "$TM"/update_tracker.py "$jobs"/
+[ -f "$jobs/gen.sh" ] || cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$TM"/update_tracker.py "$jobs"/
 
 ml load hdf5/1.14.4 2>/dev/null || true
 command -v h5ls >/dev/null || { echo "h5ls not found" >&2; exit 2; }
@@ -94,9 +94,6 @@ trap finish EXIT
 echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species
 rc=\$?; echo "standardize exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?; echo "fill-missing exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
 echo "== identify-columns"
 bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" -o "\$WORK/identify_columns" --platform split-pool --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?; echo "identify-columns exit=\$rc" | tee -a status.txt; exit \$rc

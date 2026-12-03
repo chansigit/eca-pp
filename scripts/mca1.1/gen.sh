@@ -2,7 +2,7 @@
 # Generate one self-contained sbatch script per h5ad for a dataset whose X is a DENSE
 # HDF5 dataset (legacy anndata format, e.g. mca1.1: float32 X, compound obs/var).
 # Job body is identical to scripts/tome-mouse/gen.sh:
-#   standardize -> fill empty batch strings with "missing" -> identify-columns,
+#   standardize -> identify-columns,
 # writes on $SCRATCH, syncs results back to Oak next to the source data.
 #
 #   bash scripts/mca1.1/gen.sh <dataset-dir> <species> [extra standardize flags...]
@@ -15,7 +15,7 @@
 #   mem  = clamp(ceil(dense_gb * 8), 32 GB, 200 GB)      (dense + sparse copies + counts layer + lognorm X)
 #   cpus = max(8, ceil(mem / 8))                         (normal partition: <= 8 GB/core)
 #   time = 04:00:00 if mem <= 64 GB else 12:00:00
-#   samples with < 100 cells get --no-gate
+#   samples with < 100 cells get --no-ncell-ngene-gate
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +39,7 @@ src_dir="$OAK_BASE/$ds"
 short="${ds#tabula-}"
 jobs="$src_dir/eca-pp/jobs"
 mkdir -p "$jobs"
-cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$TM"/fill_missing.py "$jobs"/
+cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$jobs"/
 
 ml load hdf5/1.14.4 2>/dev/null || true
 command -v h5ls >/dev/null || { echo "h5ls not found (ml load hdf5)" >&2; exit 2; }
@@ -55,7 +55,7 @@ for f in "$src_dir"/*.h5ad; do
   cpus=$(( (mem + 7) / 8 )); [ $cpus -lt 8 ] && cpus=8
   if [ $mem -le 64 ]; then time=04:00:00; else time=12:00:00; fi
   flags="$extra_std"
-  if [ "$cells" -lt 100 ]; then flags="$flags --no-gate"; fi
+  if [ "$cells" -lt 100 ]; then flags="$flags --no-ncell-ngene-gate"; fi
   printf "%-22s %8s %7s %8.2f %5sG %5s %9s %s\n" "$sample" "$cells" "$genes" "$(echo "$dense_mb/1000" | bc -l)" "$mem" "$cpus" "$time" "${flags:-}"
 
   work="$WORK_BASE/$ds/$sample"
@@ -99,12 +99,6 @@ echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species $flags
 rc=\$?
 echo "standardize exit=\$rc" | tee -a status.txt
-[ \$rc -eq 0 ] || exit \$rc
-
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?
-echo "fill-missing exit=\$rc" | tee -a status.txt
 [ \$rc -eq 0 ] || exit \$rc
 
 echo "== identify-columns"

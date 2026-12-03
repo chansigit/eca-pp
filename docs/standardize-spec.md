@@ -44,6 +44,7 @@
 
 obs 哲学:**原有列的值原样保留**(batch 候选活在里面),本步只增 I4 的 QC 列;
 0.6.0 起删掉两种列(§5.6):全缺失的列,和与更靠前的列取值完全相同的重复列。
+0.6.1 起文本列里的空值(NaN、空字符串)写成 `"missing"`(§5.6)。
 var 的列来自每个基因的第一个源 feature(只增不删),行(基因)按 I3 落在固定基因表上。
 
 ## 3. 功能块与分期
@@ -147,8 +148,10 @@ confidence 必须为有限的 0–1 数值(拒绝布尔值),reason 必须非空;
 
 ### 5.3 F4 · 基因统一:改名 + 默认丢弃未映射
 
-stangene 五级映射瀑布(exact_id → 去版本 ID → approved symbol → alias/prev →
-unmapped)逐行注释后,应用策略:
+stangene 六级映射瀑布(exact_id → 去版本 ID → approved symbol → alias/prev →
+annotation_name → unmapped)逐行注释后,应用策略(annotation_name 自 stangene 0.6.0:GENCODE 历代注释
+里只指过一个基因、该基因又在参考表里的旧名,如 `RP11-532N4.2` → `TRDN-AS1`;有歧义的旧名和
+至今没有正式符号的基因仍是 unmapped):
 
 - **改名**:采纳 canonical symbol;原名存 `var["original_feature_name"]`,mapping 溯源列并入
   `var`(I8;`gene_symbol_harmonized` 除外,它就是 `var_names`,见 §5.3b)。已有同名来源/mapping 列先按 §5.4 的备份规则保留。映射到同一基因的多个 feature
@@ -158,6 +161,14 @@ unmapped)逐行注释后,应用策略:
 - **统计入账**:result.json 记 per-status 丢弃数与总丢弃比例;
   丢弃比例 > 30% → `needs_review`(非阻塞,exit 0)——通常意味着物种判错或
   非基因型 feature 表。
+  **例外(0.6.1,owner 2026-12-02/03)**:映射不上的 feature 里**超过一半**是注释的"占位名"时不报
+  (`harmonize.placeholder_name`)。占位名有三种:以 `.` 加一两位数字结尾的名字(克隆名 `RP11-34P13.7`、
+  `AC013461.1`,R 写法的重复名 `CCDC7.1`);以 `-` 加一两位数字结尾的名字(anndata 写法的重复名 `MIR222HG-1`);
+  **本物种**的裸 Ensembl 基因 ID(人 `ENSG…`、小鼠 `ENSMUSG…`,可带版本号)。它们是注释里没有正式符号的基因
+  或重复出现的名字,固定基因表里没有位置;多了说明注释旧或没起名,不说明物种判错。别的物种的 Ensembl ID
+  **不算**:按人处理的数据里出现 `ENSMUSG…` 正是这条复核要抓的情形。stangene 0.6.0 之后 Oak 上仍丢弃超过 30% 的
+  41 个输入(全是人:Tabula Sapiens 28 个组织各 31.8%,其中 18,416 个是裸 ID;brickman-human;uniChondro 与 3ca
+  的若干)全部属于这种情形,占位名占映射不上的 92–100%。个数记在 `harmonization.genes_unmappable_placeholder_named`。
 - **顺序**:丢弃发生在 F5 / F7 之前——QC 分母与 normalize_total 都在最终基因
   空间上计算,全程自洽;丢弃后复核 F3 基因门。
 
@@ -222,6 +233,13 @@ owner 2026-12-02 决定:产物尽可能小。512 个 0.5.x 产物共 894 GB,其�
     相同且排在后面),不重跑的话 eca-rsi 取不到该列,拒收这个源。
     **常数列不参与**:两个常数列是两个字段各有一个值,不是重复;常数列一律保留。
   - 四个 QC 列永远保留,并且算最靠前:与 QC 列相同的源列被删(如等于 `total_counts` 的 `nCount_RNA`)。
+- **obs 空值**(`build.fill_empty`,0.6.1,owner 2026-12-02):删列之后,**每个文本列**(值全是字符串,
+  或字符串类别的 categorical)里的空值——NaN 和空字符串——写成 `"missing"`,这样批次或供体没填的细胞
+  在后面被选为批次列的那一列里有值可分组。哪一列是批次列要到 identify-columns 才知道,所以不按列名挑
+  (0.6.1 之前是 standardize 之后另跑的脚本,只处理 13 个写死的列名)。数值列、布尔列的 NaN 不动;
+  `"NA"`、`"None"` 这类写法不动(作者写的原样保留);整列全空的列已在上一条被删。每列填了多少个记在
+  `metrics.obs_empty_filled` 和 `uns["eca_pp_standardize"]["obs_empty_filled"]`(后者只在有填充时写)。
+  identify-columns 把 `"missing"` 当缺失读(`core.values.MISSING_STRINGS`),它的分组统计不受影响。
 - **uns**:只留标量与文本(标题、DOI 这类),和本步的溯源 `eca_pp_standardize`;
   neighbors、pca、`*_colors` 这类描述已删内容的条目删掉,键名记在 `metrics.dropped.uns`。
 - **压缩**:gzip 4 级;X 另加 byte shuffle(实测每个非零值 1.5 字节,不压缩 7.4,只 gzip 2.3;
@@ -242,9 +260,16 @@ owner 2026-12-02 决定:产物尽可能小。512 个 0.5.x 产物共 894 GB,其�
 python -m eca_pp.standardize SRC.h5ad -o OUTDIR \
     [--species CODE] [--llm] \
     [--min-cells 100] [--min-genes 5000] \
-    [--counts-layer NAME] [--no-gate] [--keep-unmapped]
-# 环境引导:bash run.sh standardize <同上参数>
+    [--counts-layer NAME] [--no-ncell-ngene-gate] [--keep-unmapped]
+# 环境引导:bash run.sh standardize <同上参数>;装了 eca-pp 命令的地方:eca-pp standardize <同上参数>
 ```
+
+- 0.6.1:`--no-gate` 改名 `--no-ncell-ngene-gate`(owner 2026-12-02:旧名看不出关的是哪道门),旧名不再接受;
+  result.json 的 `params.no_gate` 键名不变。
+- 0.6.1:**`eca-pp run IN -o OUT`**(`eca_pp.run`)一条命令先后跑 standardize 与 identify-columns:
+  产出 `OUT/standardize/`、`OUT/identify_columns/`(各自的 result.json 不变,没有汇总文件);IN、OUT 只收
+  绝对路径;两步的全部参数(本步 8 个、identify-columns 6 个,名字不冲突)原样透传;standardize 退出码
+  非 0 时不跑第二步、以该码退出,`needs_review`(exit 0)继续。只跑一步用子命令。
 
 - v0.1 产出:仅 `result.json`;**v0.2 起产出 `standardized.h5ad` + `result.json`**。
 - v0.2 新增参数:`--species` / `--llm`(F4a)、`--keep-unmapped`(F4)。
@@ -291,6 +316,7 @@ python -m eca_pp.standardize SRC.h5ad -o OUTDIR \
                        "genes_dropped_frac": 0.0,
                        "genes_unmappable": { "unmapped": 0, "ambiguous": 0,
                                              "non_gene_feature": 0 },
+                       "genes_unmappable_placeholder_named": 0,   // 0.6.1(§5.3)
                        "keep_unmapped": false,
                        // 0.6.0(§5.3b)
                        "genes_in_source": 0, "genes_merged": 0, "features_merged": 0,
@@ -304,6 +330,7 @@ python -m eca_pp.standardize SRC.h5ad -o OUTDIR \
     // 0.6.0(§5.6):源里有、产物里没有的东西。layers 不含成为 X 的那一层;raw = 源带 .raw
     "dropped": { "layers": [], "obsm": [], "obsp": [], "varm": [], "varp": [], "raw": false,
                  "obs_all_missing": [], "obs_duplicate": { "<删掉的列>": "<保留的列>" }, "uns": [] },
+    "obs_empty_filled": { "value": "missing", "columns": { "<列>": 0 } },   // 0.6.1(§5.6):每列填了多少个空值
     "timings": { "f1_validate": 0.0, "load": 0.0, "f2_counts": 0.0,
                  "f3_gates": 0.0, "f7a_slim": 0.0, "f4a_species": 0.0, "f4_harmonize": 0.0,
                  "f5_qc": 0.0, "f7_build_write": 0.0, "total": 0.0 }
@@ -341,7 +368,7 @@ bash scripts/test-in-container.sh            # python:3.12-slim 容器(Apptainer
 ```
 
 **v0.1(已过,13 项 × 双环境)**:整数 X / 白名单层 / 奇名层一致性采纳 /
-仅 log1p 逆推 / scaled X + counts 层 / `--counts-layer` 覆盖 / `--no-gate` /
+仅 log1p 逆推 / scaled X + counts 层 / `--counts-layer` 覆盖 / `--no-ncell-ngene-gate` /
 逆推旁有可疑层 needs_review / 双候选阻塞 / 指定层缺失阻塞 /
 细胞不足预门快拒(未载入)/ 基因不足 / 非 h5ad。
 
@@ -358,6 +385,7 @@ bash scripts/test-in-container.sh            # python:3.12-slim 容器(Apptainer
 | 含 unmapped 基因(默认) | 被丢弃,harmonization 统计正确 |
 | `--keep-unmapped` | 保留,维持原名 |
 | 丢弃比例 > 30% | status=needs_review(exit 0) |
+| 丢弃比例 > 30%,丢掉的多数是占位名(0.6.1) | status=ok |
 | 丢弃后基因不足 | exit 2,rejected_at=final_gate |
 | 已知 MT-/HB- 基因构造 | pct_counts_mt / pct_counts_hb 数值正确 |
 | 全无 mt/hb 基因的矩阵 | status=ok,不触发 review;命中数=0 记于 metrics.qc |

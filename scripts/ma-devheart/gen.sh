@@ -1,6 +1,6 @@
 #!/bin/bash
 # ma-devheart (MaDevHeart human developing heart, 14 files split by Rounded.PCW): one sbatch per h5ad.
-# Same job body as scripts/tome-mouse/gen.sh: standardize -> fill_missing -> identify-columns,
+# Same job body as scripts/tome-mouse/gen.sh: standardize -> identify-columns,
 # work on $SCRATCH, rsync back to <dataset>/eca-pp/<sample>.
 #
 # Per-file rules (differences from tome-mouse):
@@ -27,7 +27,7 @@ HARNESS="${HARNESS:-openai}"   # claude also works in the container (node+CLI ar
 CLAUDE_CLI="${ECA_PP_CLAUDE_CLI:-$(command -v claude)}"
 ds=ma-devheart; species=hs
 src_dir="$OAK_BASE/$ds"; jobs="$src_dir/eca-pp/jobs"; mkdir -p "$jobs"
-cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$TM"/fill_missing.py "$jobs"/
+cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$jobs"/
 ml load hdf5/1.14.4 2>/dev/null || true
 command -v h5ls >/dev/null || { echo "h5ls not found" >&2; exit 2; }
 nnz_of() { h5ls "$1" 2>/dev/null | awk '$1=="data"{gsub(/[{}]/,"",$3); sub(/\/.*/,"",$3); print $3}'; }
@@ -41,7 +41,7 @@ for f in "$src_dir"/*.h5ad; do
   cpus=$(( (mem + 7) / 8 )); [ $cpus -lt 8 ] && cpus=8
   if [ $mem -le 64 ]; then time=04:00:00; else time=08:00:00; fi
   flags=""
-  if [ -n "$cells" ] && [ "$cells" -lt 100 ]; then flags="--no-gate"; fi
+  if [ -n "$cells" ] && [ "$cells" -lt 100 ]; then flags="--no-ncell-ngene-gate"; fi
   printf "%-8s %8s %12s %4sG %5s %9s\n" "$sample" "$cells" "$nnz" "$mem" "$cpus" "$time"
   work="$WORK_BASE/$ds/$sample"; oak_out="$src_dir/eca-pp/$sample"; mkdir -p "$work"
   cat > "$jobs/$sample.sbatch" <<EOF
@@ -68,9 +68,6 @@ trap finish EXIT
 echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species $flags
 rc=\$?; echo "standardize exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?; echo "fill-missing exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
 echo "== identify-columns"
 bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" -o "\$WORK/identify_columns" --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?; echo "identify-columns exit=\$rc" | tee -a status.txt; exit \$rc

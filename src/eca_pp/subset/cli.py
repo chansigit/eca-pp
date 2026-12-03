@@ -183,7 +183,9 @@ def _run(args, res: dict) -> int:
     timer.lap("qc_gates")
 
     # ⑤ build.
-    res["metrics"]["dropped"] = {**left, **build.finalize(adata, provenance, keep_obs=QC_COLS)}
+    gone, filled = build.finalize(adata, provenance, keep_obs=QC_COLS)
+    res["metrics"]["dropped"] = {**left, **gone}
+    res["metrics"]["obs_empty_filled"] = {"value": build.FILL, "columns": filled}
     adata.uns["eca_pp_subset"] = {"step_version": __version__, "src": res["derived_from"]["src"],
                                   "filters": json.dumps(res["derived_from"]["filters"])}
     res["output"] = build.write_h5ad(adata, args.outdir)

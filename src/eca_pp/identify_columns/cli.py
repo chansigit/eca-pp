@@ -193,6 +193,12 @@ def build_parser() -> argparse.ArgumentParser:
                     "batch column).")
     p.add_argument("src", help="standardized .h5ad")
     p.add_argument("-o", "--outdir", required=True)
+    add_options(p)
+    return p
+
+
+def add_options(p) -> None:
+    """The options of this step; ``eca-pp run`` offers the same ones."""
     p.add_argument("--max-probes", type=int, default=MAX_PROBES,
                    help=f"verify at most this many ranked batch candidates "
                         f"(default {MAX_PROBES})")
@@ -208,7 +214,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model", default=None,
                    help="agent model ID; default: $ECA_PP_AGENT_MODEL, else "
                         "backend-specific (Doubao for deepseek/openai, Claude for claude)")
-    return p
 
 
 # ------------------------------------------------------------ classification
@@ -999,7 +1004,11 @@ def _run(args, res: dict, classifier) -> int:
 
 
 def main(argv=None, *, classifier="auto") -> int:
-    args = build_parser().parse_args(argv)
+    return run(build_parser().parse_args(argv), classifier=classifier)
+
+
+def run(args, *, classifier="auto") -> int:
+    """The step on parsed options (``eca-pp run`` calls this with its own)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(levelname)s %(name)s: %(message)s")
     params = {"max_probes": args.max_probes, "n_cells": args.n_cells,

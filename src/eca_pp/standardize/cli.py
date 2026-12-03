@@ -90,14 +90,21 @@ def build_parser() -> argparse.ArgumentParser:
                     "compute QC; writes OUTDIR/standardized.h5ad + result.json.")
     p.add_argument("src", help="source .h5ad")
     p.add_argument("-o", "--outdir", required=True, help="output directory")
+    add_options(p)
+    return p
+
+
+def add_options(p) -> None:
+    """The options of this step; ``eca-pp run`` offers the same ones."""
     p.add_argument("--min-cells", type=int, default=100,
                    help="reject samples below this many cells (default 100)")
     p.add_argument("--min-genes", type=int, default=5000,
                    help="reject samples below this many detected genes (default 5000)")
     p.add_argument("--counts-layer", default=None, metavar="NAME",
                    help="use this layer as counts (skips inference)")
-    p.add_argument("--no-gate", action="store_true",
-                   help="disable the hard QC gates (metrics still recorded)")
+    p.add_argument("--no-ncell-ngene-gate", dest="no_gate", action="store_true",
+                   help="disable the two hard QC gates, --min-cells and --min-genes "
+                        "(metrics still recorded); --no-gate before 0.6.1")
     p.add_argument("--species", default=None, metavar="CODE",
                    help="species (skips inference): hs=human, mm=mouse, rn=rat, "
                         "dr=zebrafish, dm=fruit_fly, ce=c_elegans, "
@@ -112,7 +119,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-raw-expand", action="store_true",
                    help="do not switch to .raw's gene space when raw carries more "
                         "genes than X (default: switch; raw is trusted)")
-    return p
 
 
 def _peek_n_obs(f: h5py.File) -> int | None:
@@ -319,7 +325,7 @@ def _run(args, res: dict) -> int:
     timer.lap("f5_qc")
 
     # ⑩ F7 — build the standard form and write it atomically.
-    dropped.update(build.finalize(adata, {
+    gone, filled = build.finalize(adata, {
         "step_version": __version__,
         "species": spec.resolved,
         "species_code": spec.code or "",
@@ -329,7 +335,11 @@ def _run(args, res: dict) -> int:
         "ignored_counts_layers": ",".join(loc.ignored_layers),
         "raw_expanded": "true" if expansion.applied else "false",
         **hstats["gene_space"],
-    }, keep_obs=QC_COLS))
+    }, keep_obs=QC_COLS)
+    dropped.update(gone)
+    res["metrics"]["obs_empty_filled"] = {"value": build.FILL, "columns": filled}
+    if filled:
+        log.info("obs: empty values of %d text columns are now %r", len(filled), build.FILL)
     if dropped["obs_all_missing"] or dropped["obs_duplicate"]:
         log.info("obs: dropped %d all-missing and %d duplicate columns",
                  len(dropped["obs_all_missing"]), len(dropped["obs_duplicate"]))
@@ -343,7 +353,11 @@ def _run(args, res: dict) -> int:
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    return run(build_parser().parse_args(argv))
+
+
+def run(args) -> int:
+    """The step on parsed options (``eca-pp run`` calls this with its own)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(levelname)s %(name)s: %(message)s")
     params = {"min_cells": args.min_cells, "min_genes": args.min_genes,

@@ -3,7 +3,7 @@
 # Layout (since 2026-09-03): <ds>/{human,mouse,rat}/<sample>.h5ad, outputs next to each species
 # folder as <ds>/<species>/eca-pp/<sample>, job scripts in <ds>/<species>/eca-pp/jobs/.
 # 20_Lawrence_2025_skeletal was dropped from the collection (no raw counts anywhere public).
-# Same job body as scripts/tome-mouse/gen.sh: standardize -> fill_missing -> identify-columns,
+# Same job body as scripts/tome-mouse/gen.sh: standardize -> identify-columns,
 # work on $SCRATCH, rsync back to <dataset>/eca-pp/<sample>.
 #
 # Per-file rules (differences from tome-mouse):
@@ -42,7 +42,7 @@ for f in "$ds_dir"/{human,mouse,rat}/*.h5ad; do
   [ -f "$f" ] || continue
   sample="$(basename "$f" .h5ad)"; src_dir="$(dirname "$f")"; spdir="$(basename "$src_dir")"
   jobs="$src_dir/eca-pp/jobs"; mkdir -p "$jobs"
-  [ -f "$jobs/gen.sh" ] || cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$TM"/fill_missing.py "$jobs"/
+  [ -f "$jobs/gen.sh" ] || cp "$HERE"/gen.sh "$TM"/submit_all.sh "$TM"/status.sh "$jobs"/
   case "$spdir" in human) species=hs ;; mouse) species=mm ;; rat) species=rn ;; esac
   cells="$(h5ls "$f/obs" | awk '$1=="_index"{gsub(/[{}]/,"",$3); print $3}')"
   spname="$(h5ls -d "$f/obs/species/categories" | grep -A2 'Data:' | tr -d '\n' | sed 's/.*Data://' | tr -d ' "')"
@@ -58,7 +58,7 @@ for f in "$ds_dir"/{human,mouse,rat}/*.h5ad; do
   cpus=$(( (mem + 7) / 8 )); [ $cpus -lt 8 ] && cpus=8
   if [ $mem -le 64 ]; then time=04:00:00; else time=08:00:00; fi
   flags="$layer_flag"
-  if [ -n "$cells" ] && [ "$cells" -lt 100 ]; then flags="$flags --no-gate"; fi
+  if [ -n "$cells" ] && [ "$cells" -lt 100 ]; then flags="$flags --no-ncell-ngene-gate"; fi
   printf "%-30s %8s %12s %12s %3s %-22s %4sG %5s %9s\n" "$sample" "$cells" "$nnzX" "$nnzL" "$species" "$lname" "$mem" "$cpus" "$time"
 
   work="$WORK_BASE/$ds/$sample"; oak_out="$src_dir/eca-pp/$sample"; mkdir -p "$work"
@@ -86,9 +86,6 @@ trap finish EXIT
 echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species $flags
 rc=\$?; echo "standardize exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?; echo "fill-missing exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
 echo "== identify-columns"
 bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" -o "\$WORK/identify_columns" --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?; echo "identify-columns exit=\$rc" | tee -a status.txt; exit \$rc

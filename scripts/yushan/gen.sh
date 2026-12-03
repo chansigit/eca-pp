@@ -1,7 +1,7 @@
 #!/bin/bash
 # yushan (FIRES PBMC/CSF, human): one sbatch for overall_rebuilt.h5ad only.
 # rebuild-cont-csf/CONT_CSF_rebuilt.h5ad is a subset of overall_rebuilt (same 4 GEO CSF samples), skipped.
-# Same job body as scripts/tome-mouse/gen.sh: standardize -> fill_missing -> identify-columns,
+# Same job body as scripts/tome-mouse/gen.sh: standardize -> identify-columns,
 # work on $SCRATCH, rsync back to <dataset>/eca-pp/<sample>.
 #   bash scripts/yushan/gen.sh && sbatch $OAK_BASE/yushan/eca-pp/jobs/overall_rebuilt.sbatch
 set -euo pipefail
@@ -16,7 +16,7 @@ HARNESS="${HARNESS:-openai}"   # claude also works in the container (node+CLI ar
 CLAUDE_CLI="${ECA_PP_CLAUDE_CLI:-$(command -v claude)}"
 ds=yushan; species=hs
 src_dir="$OAK_BASE/$ds"; jobs="$src_dir/eca-pp/jobs"; mkdir -p "$jobs"
-cp "$HERE"/gen.sh "$REPO/scripts/tabula-muris"/{status.sh,fill_missing.py} "$jobs"/
+cp "$HERE"/gen.sh "$REPO/scripts/tabula-muris"/status.sh "$jobs"/
 ml load hdf5/1.14.4 2>/dev/null || true
 for f in "$src_dir"/overall_rebuilt.h5ad; do
   sample="$(basename "$f" .h5ad)"
@@ -51,9 +51,6 @@ trap finish EXIT
 echo "== standardize \$SRC"
 bash "\$REPO/run.sh" standardize "\$SRC" -o "\$WORK/standardize" --species $species
 rc=\$?; echo "standardize exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
-echo "== fill empty batch strings with 'missing'"
-bash "\$REPO/run.sh" python "\$REPO/scripts/tabula-muris/fill_missing.py" "\$WORK/standardize/standardized.h5ad"
-rc=\$?; echo "fill-missing exit=\$rc" | tee -a status.txt; [ \$rc -eq 0 ] || exit \$rc
 echo "== identify-columns"
 bash "\$REPO/run.sh" identify-columns "\$WORK/standardize/standardized.h5ad" -o "\$WORK/identify_columns" --model "\$ECA_PP_AGENT_MODEL"
 rc=\$?; echo "identify-columns exit=\$rc" | tee -a status.txt; exit \$rc

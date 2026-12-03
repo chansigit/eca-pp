@@ -21,7 +21,9 @@
 # (override with DSH_BIN), or HARNESS=claude for Claude Agent SDK;
 # ECA_PP_CLAUDE_CLI may point at an npm-installed Claude CLI on old glibc hosts.
 #
-# ALWAYS run on a compute node, never the login node:
+# ALWAYS run on a compute node, never the login node. `eca-pp` on PATH (~/.local/bin/eca-pp) is this
+# file: `eca-pp run ...` and `bash run.sh run ...` are the same thing.
+#   bash run.sh run IN.h5ad -o OUT [options of the two steps]   # standardize, then identify-columns
 #   bash run.sh standardize SRC.h5ad -o OUTDIR [--min-cells N ...]
 #   bash run.sh subset PRODUCT_DIR -o OUTDIR [--obs COL=VALUE ...] [--min-genes N] [--min-counts N]
 #   bash run.sh identify-columns STD.h5ad -o OUTDIR [--max-probes N ...]
@@ -45,6 +47,7 @@ export CLAUDE_CODE_STREAM_CLOSE_TIMEOUT="${CLAUDE_CODE_STREAM_CLOSE_TIMEOUT:-180
 cmd="${1:-}"
 shift || true
 case "$cmd" in
+  run)               exec "$PY" -m eca_pp.run "$@" ;;
   standardize)       exec "$PY" -m eca_pp.standardize "$@" ;;
   subset)            exec "$PY" -m eca_pp.subset "$@" ;;
   identify-columns)  exec "$PY" -m eca_pp.identify_columns "$@" ;;
@@ -52,5 +55,5 @@ case "$cmd" in
   test)        cd "$REPO"
                exec "$PY" -m pytest -p no:cacheprovider -o addopts="" "$@" ;;
   python)      exec "$PY" "$@" ;;
-  *) echo "usage: bash run.sh {standardize|subset|identify-columns|integration-probe|test|python} [args...]" >&2; exit 64 ;;
+  *) echo "usage: eca-pp {run|standardize|subset|identify-columns|integration-probe|test|python} [args...]" >&2; exit 64 ;;
 esac

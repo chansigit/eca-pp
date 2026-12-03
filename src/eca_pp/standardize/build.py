@@ -26,6 +26,7 @@ from eca_pp.core.layers import layer_names
 from eca_pp.core.values import normalize_missing
 
 H5AD_FILENAME = "standardized.h5ad"
+FILL = "missing"   # what an empty value of a text obs column becomes (fill_empty)
 MERGED_FILENAME = "merged_genes.csv.gz"
 TARGET_SUM = 1e4
 # uns["eca_pp_standardize"]["X"]: what the product's X holds. Products made before 0.6.0 have no such key: their X is
@@ -120,18 +121,50 @@ def prune_obs(obs: pd.DataFrame, keep=()) -> dict:
             "obs_duplicate": {str(c): str(k) for c, k in duplicate.items()}}
 
 
-def finalize(adata, provenance: dict, keep_obs=()) -> dict:
+def fill_empty(obs: pd.DataFrame) -> dict:
+    """In place: in every text column of obs, the empty values (NaN, "") become
+    ``"missing"``, so a cell whose batch or donor was left blank has a value to be
+    grouped by whichever column is later named the batch (owner 2026-12-02; before
+    0.6.1 a script run after standardize did this on thirteen column names). A text
+    column holds strings only, or is a categorical of strings; numbers and booleans
+    keep their NaN. Other spellings of "not recorded" ("NA", "None") stay as the
+    authors wrote them. Returns ``{column: number of values filled}``.
+    """
+    filled = {}
+    for col in list(obs.columns):
+        s = obs[col]
+        categorical = isinstance(s.dtype, pd.CategoricalDtype)
+        if pd.api.types.infer_dtype(s.cat.categories if categorical else s, skipna=True) != "string":
+            continue
+        empty = (s.astype("string").fillna("") == "").to_numpy(dtype=bool)
+        if not empty.any():
+            continue
+        if categorical:
+            s = s if FILL in s.cat.categories else s.cat.add_categories([FILL])
+            obs[col] = s.where(~empty, FILL).cat.remove_unused_categories()
+        else:
+            obs[col] = s.astype(object).where(~empty, FILL)
+        filled[str(col)] = int(empty.sum())
+    return filled
+
+
+def finalize(adata, provenance: dict, keep_obs=()) -> tuple:
     """The last step on a ``slim`` product, in place: prune obs (``prune_obs``),
-    keep of uns only its scalars and text (a source's neighbors, pca or colour
-    entries describe what was left behind), and put the provenance in
-    ``uns["eca_pp_standardize"]`` with what X holds. Returns what was dropped."""
+    fill the empty values of its text columns (``fill_empty``), keep of uns only
+    its scalars and text (a source's neighbors, pca or colour entries describe
+    what was left behind), and put the provenance in ``uns["eca_pp_standardize"]``
+    with what X holds. Returns ``(dropped, filled)``: what was dropped, and how
+    many values were filled in which column."""
     dropped = prune_obs(adata.obs, keep_obs)
+    filled = fill_empty(adata.obs)
     gone = [k for k, v in adata.uns.items() if not isinstance(v, (str, bytes, bool, int, float, np.generic))]
     for key in gone:
         del adata.uns[key]
     dropped["uns"] = sorted(str(k) for k in gone if not str(k).startswith("eca_pp_"))  # ours are written anew
     adata.uns["eca_pp_standardize"] = {**provenance, "X": X_IS}
-    return dropped
+    if filled:  # the same record the script left
+        adata.uns["eca_pp_standardize"]["obs_empty_filled"] = {"value": FILL, "columns": dict(filled)}
+    return dropped, filled
 
 
 def write_h5ad(adata, outdir: str) -> str:

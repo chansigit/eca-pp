@@ -7,7 +7,8 @@ applies the policy: the original names and the full mapping provenance go into
 from the matrix — unless ``keep_unmapped`` is set, in which
 case they stay under their original names. An unmappable fraction above
 ``DROP_FRAC_REVIEW`` flags ``needs_review`` (usually a wrong species or a
-non-gene feature table).
+non-gene feature table), unless most of the unmappable names are an
+annotation's placeholders (``placeholder_name``, 0.6.1).
 
 ``to_gene_space`` then gives the product its gene axis (0.6.0, spec §5.3b): the
 features of one gene are summed, and the genes are laid on the species' fixed
@@ -19,12 +20,14 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import re
 
 import anndata as ad
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 import stangene
+from stangene.species import get_species_config
 from anndata.utils import make_index_unique
 
 from eca_pp.core.columns import preserve_column
@@ -35,6 +38,18 @@ MAPPING_COLS = [
 ]
 DROP_STATUSES = ("unmapped", "ambiguous", "non_gene_feature")
 DROP_FRAC_REVIEW = 0.30
+# What an annotation calls a gene that has no official symbol, or a name it holds twice: a clone-based name
+# (RP11-34P13.7, AC013461.1), a name with a duplicate suffix (CCDC7.1 as R writes it, MIR222HG-1 as anndata does),
+# the bare Ensembl ID of a gene of this species. The species' gene list has no place for these, so a source full of
+# them is an old or unnamed annotation, not a wrong species call. An Ensembl ID of another species is no placeholder:
+# ENSMUSG... in a human run is the wrong species call the review exists to catch. Owner 2026-12-02/03: over half of the
+# unmappable names; on the 41 inputs on Oak that still lose over 30% with stangene 0.6.0 they are 92-100% of the loss.
+def placeholder_name(species: str) -> re.Pattern:
+    prefix = re.escape(get_species_config(species).ensembl_prefix)
+    # the suffix rule leaves Ensembl IDs alone, or the version of another species' ID (ENSMUSG...3) would count
+    return re.compile(rf"^(?!ENS[A-Z]*G\d).*[.-]\d{{1,2}}$|^{prefix}\d+(\.\d+)?$")
+
+
 MERGED_COLS = ["gene_id", "gene", "original_feature_name", "mapping_status",
                "n_cells", "total_counts", "n_cells_2plus"]
 
@@ -82,6 +97,9 @@ def harmonize_genes(adata, species: str, *, keep_unmapped: bool = False):
     unmappable = {s: int((status == s).sum()) for s in DROP_STATUSES}
     n_unmappable = sum(unmappable.values())
     frac = (n_unmappable / n) if n else 0.0
+    placeholder = placeholder_name(species)
+    n_placeholder = sum(bool(placeholder.search(str(name)))
+                        for name in adata.var_names[np.isin(status, DROP_STATUSES)])
 
     if keep_unmapped or n_unmappable == 0:
         out = adata
@@ -98,10 +116,11 @@ def harmonize_genes(adata, species: str, *, keep_unmapped: bool = False):
         "genes_dropped": dropped,
         "genes_dropped_frac": round((n_dropped / n) if n else 0.0, 4),
         "genes_unmappable": unmappable,
+        "genes_unmappable_placeholder_named": int(n_placeholder),
         "keep_unmapped": bool(keep_unmapped),
     }
     reasons = []
-    if frac > DROP_FRAC_REVIEW:
+    if frac > DROP_FRAC_REVIEW and 2 * n_placeholder <= n_unmappable:   # owner 2026-12-02: placeholders are no cause to look
         fate = "kept by --keep-unmapped" if keep_unmapped else "dropped"
         reasons.append(
             f"{frac:.0%} of features are unmappable for species {species!r} "

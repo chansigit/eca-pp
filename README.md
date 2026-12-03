@@ -141,7 +141,19 @@ This also installs `stancounts` and `stangene`, the counts-recovery and gene-map
 dependencies. To work on ECA-PP itself, clone this repository and use
 `pip install ".[probe,openai]"` instead.
 
-### 2. Standardize your dataset
+### 2. Run it
+
+One command does both steps below. `IN` and `OUT` are absolute paths:
+
+```bash
+eca-pp run /data/your-data.h5ad -o /data/results
+```
+
+It writes `/data/results/standardize/` and `/data/results/identify_columns/`, and
+takes the options of both steps (`eca-pp run --help`). The second step runs when
+the first one succeeds. The rest of this section runs the steps one at a time.
+
+### 2a. Standardize your dataset
 
 Replace `your-data.h5ad` with your input file:
 
@@ -169,7 +181,7 @@ or specifying the species and counts layer.
 
 </details>
 
-### 3. Identify batch and cell-type columns
+### 2b. Identify batch and cell-type columns
 
 After successful standardization, run:
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eca-pp"
-version = "0.6.0"
+version = "0.6.1"
 description = "Standardized single-cell preprocessing for the Ensemble Cell Atlas ecosystem"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,7 +14,7 @@ dependencies = [
     "h5py>=3.8",
     "anndata>=0.11",
     "stancounts>=0.3",
-    "stangene>=0.5",
+    "stangene>=0.6",
 ]
 
 [project.optional-dependencies]
@@ -39,6 +39,7 @@ openai = ["openai-agents>=0.22,<1", "anyio>=4.0"]
 # 下期: doublets = ["scrublet"], gpu = ["scvi-tools"] …
 
 [project.scripts]
+eca-pp = "eca_pp.__main__:cli"
 eca-pp-standardize = "eca_pp.standardize.cli:cli"
 eca-pp-integration-probe = "eca_pp.probe.cli:cli"
 eca-pp-identify-columns = "eca_pp.identify_columns.cli:cli"

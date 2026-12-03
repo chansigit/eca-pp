@@ -72,7 +72,7 @@ def test_counts_layer_override(tmp_path):
 
 def test_no_gate_lets_tiny_sample_through(tmp_path):
     src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(make_counts(n=50)))
-    code, res = run_cli(tmp_path, src, "--no-gate")
+    code, res = run_cli(tmp_path, src, "--no-ncell-ngene-gate")
     assert code == EXIT_OK and res["status"] == "ok"
     assert res["metrics"]["n_cells"] == 50
 

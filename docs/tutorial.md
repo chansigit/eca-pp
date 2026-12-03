@@ -5,6 +5,17 @@
 下文数值和耗时保留为当时的运行记录,不是当前版本的速度保证;
 命令与配置说明已按当前实现更新。
 
+## 0. 一行跑完(0.6.1)
+
+```bash
+eca-pp run /abs/IN.h5ad -o /abs/OUT [--species mm] [两步各自的参数]
+```
+
+先 standardize 再 identify-columns:产出 `OUT/standardize/` 与 `OUT/identify_columns/`。IN、OUT 必须是
+绝对路径;两步的全部参数都可以直接写在这条命令上(`eca-pp run --help`)。standardize 退出码非 0
+(2 拒绝 / 3 待决 / 1 出错)时到此为止并以该码退出;`needs_review` 照常继续。只跑一步用
+`eca-pp standardize …` / `eca-pp identify-columns …`(下文各节;`bash run.sh <同样的命令>` 等价)。
+
 ## 1. 跑一个真样本
 
 在**计算节点**上:
@@ -90,7 +101,7 @@ echo $?        # → 3
 --keep-unmapped       # 保留映射不上的基因(默认丢弃;上面 290 个会被留下、维持原名)
 --llm                 # 物种推断失败时允许一次 LLM 兜底(默认关)
 --min-cells 100 --min-genes 5000   # QC 硬门:低于阈值整样本拒绝(exit 2,不产出 h5ad)
---no-gate                          # 跳过上述两道门(如珍稀小样本);指标照算照记
+--no-ncell-ngene-gate              # 跳过上述两道门(如珍稀小样本);指标照算照记(0.6.1 前叫 --no-gate)
 
 ```
 
