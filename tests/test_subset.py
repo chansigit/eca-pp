@@ -1,6 +1,6 @@
 """subset tests (subset spec): the subset keeps the standard form (I1-I4), says why each
-dropped cell went, re-checks the source's gates, and a product whose X holds raw counts
-is rejected by the probe and by identify-columns before any model call."""
+dropped cell went, re-checks the source's gates, and a file whose X holds neither counts
+nor log1p values is rejected by the probe and by identify-columns before any model call."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import scipy.sparse as sp
 from dsets import lognorm, make_counts, run_cli, write_h5ad
 from intdata import make_integration_h5ad
 
+from eca_pp.core.layers import layer_names
 from eca_pp.core.result import EXIT_OK, EXIT_REJECTED
 from eca_pp.core.run_outputs import archive_outputs
 from eca_pp.subset.cli import main
@@ -39,7 +40,7 @@ def test_subset_keeps_the_standard_form_and_says_why_each_cell_went(tmp_path):
     method = np.array(["10X", "smartseq"] * 300)
     src = product(tmp_path, method=method)
     full = ad.read_h5ad(src / "standardized.h5ad")
-    C = sp.csr_matrix(full.layers["counts"])
+    C = full.X
     genes, total = np.diff(C.indptr), np.asarray(C.sum(axis=1)).ravel()
     # thresholds equal to real cells' values: those cells must go (strictly greater keeps)
     g_cell, c_cell = np.argsort(genes)[60], np.argsort(total)[60]
@@ -50,20 +51,18 @@ def test_subset_keeps_the_standard_form_and_says_why_each_cell_went(tmp_path):
     keep = (method == "10X") & (genes > min_genes) & (total > min_counts)
     sub = ad.read_h5ad(out / "standardized.h5ad")
     assert list(sub.obs_names) == list(full.obs_names[keep])
-    # I1: one integer counts layer, the source's counts of the kept cells
-    assert {k for k in sub.layers.keys() if k is not None} == {"counts"}
-    L = sub.layers["counts"].toarray()
+    # I1: one matrix, X: the source's counts of the kept cells
+    assert sp.isspmatrix_csr(sub.X) and sub.X.dtype == np.uint32 and not layer_names(sub)
+    L = sub.X.toarray()
     np.testing.assert_array_equal(L, C[keep].toarray())
-    # I2: X = log1p(normalize_total(counts, 1e4)), float32, on the subset
-    assert sub.X.dtype == np.float32
-    np.testing.assert_allclose(sub.X[0].toarray().ravel(), np.log1p(L[0] / L[0].sum() * 1e4), rtol=1e-5, atol=1e-5)
+    assert list(sub.var_names) == list(full.var_names)
     # I4: QC recomputed, the source's values not backed up as __original
     np.testing.assert_allclose(sub.obs["total_counts"], L.sum(axis=1))
     assert not any(c.endswith("__original") for c in sub.obs.columns)
-    assert sub.uns["eca_pp_standardize"]["species"] == "human" and "eca_pp_subset" in sub.uns
+    assert sub.uns["eca_pp_standardize"] == full.uns["eca_pp_standardize"] and "eca_pp_subset" in sub.uns
     d = res["derived_from"]
     assert d["n_source_cells"] == 600 and d["n_dropped"] == int((~keep).sum()) and len(d["src_sha256"]) == 64
-    assert res["metrics"]["n_cells"] == int(keep.sum()) and res["metrics"]["x_normalization"]["is_log1p"]
+    assert res["metrics"]["n_cells"] == int(keep.sum())
     dropped = pd.read_csv(out / "dropped_cells.csv.gz", dtype=str).set_index("cell_id").reason
     assert set(dropped.index) == set(full.obs_names[~keep])
     names = list(full.obs_names)
@@ -73,26 +72,40 @@ def test_subset_keeps_the_standard_form_and_says_why_each_cell_went(tmp_path):
     assert dropped[smart].split("+")[0] == "obs method!=10X"
 
 
-def test_graphs_always_go_and_counts_only_drops_the_rest(tmp_path):
-    src = product(tmp_path)
+def test_only_the_counts_reach_the_subset(tmp_path):
+    src = product(tmp_path, donor=np.array(["d1", "d2"] * 300), note=np.array(["", "seen"] * 300))
     path = src / "standardized.h5ad"
-    A = ad.read_h5ad(path)
+    A = ad.read_h5ad(path)   # what somebody added to the product's file since
     A.obsm["X_umap"] = np.zeros((A.n_obs, 2))
     A.varm["loadings"] = np.zeros((A.n_vars, 2))
     A.obsp["connectivities"] = sp.identity(A.n_obs, format="csr")
-    A.layers["scale_data"] = A.X.copy()
+    A.layers["scale_data"] = A.X.astype(np.float32)
     A.write_h5ad(path)
-    code, _, out = subset(tmp_path, src)
+    code, res, out = subset(tmp_path, src, "--obs", "donor=d1")
     sub = ad.read_h5ad(out / "standardized.h5ad")
-    assert code == EXIT_OK and not len(sub.obsp) and "X_umap" in sub.obsm and "scale_data" in sub.layers
-    code, _, out = subset(tmp_path, src, "--counts-only", name="lean")
+    assert code == EXIT_OK and not (len(sub.obsm) or len(sub.varm) or len(sub.obsp) or layer_names(sub))
+    assert (sub.X != A.X[::2]).nnz == 0
+    d = res["metrics"]["dropped"]
+    assert (d["layers"], d["obsm"], d["varm"], d["obsp"]) == (
+        ["scale_data"], ["X_umap"], ["loadings"], ["connectivities"])
+    assert d["obs_all_missing"] == ["note"] and d["uns"] == []   # no value left in the kept cells
+    code, _, out = subset(tmp_path, src, "--obs", "donor=d1", "--counts-only", name="lean")  # no effect since 0.6.0
     lean = ad.read_h5ad(out / "standardized.h5ad")
-    assert code == EXIT_OK and not len(lean.obsm) and not len(lean.varm)
-    assert {k for k in lean.layers.keys() if k is not None} == {"counts"}
-    # read without the other matrices, the same cells, counts, X, QC and provenance
-    assert (lean.layers["counts"] != sub.layers["counts"]).nnz == 0 and np.allclose(lean.X.toarray(), sub.X.toarray())
+    assert code == EXIT_OK and (lean.X != sub.X).nnz == 0
     pd.testing.assert_frame_equal(lean.obs, sub.obs)
-    assert lean.uns["eca_pp_standardize"] == sub.uns["eca_pp_standardize"]
+
+
+def test_a_source_in_the_form_before_0_6_is_rejected(tmp_path):
+    src = product(tmp_path, n=300)
+    path = src / "standardized.h5ad"
+    A = ad.read_h5ad(path)
+    A.layers["counts"] = A.X.copy()
+    A.X = lognorm(A.X.toarray())
+    del A.uns["eca_pp_standardize"]["X"]
+    A.write_h5ad(path)
+    code, res, out = subset(tmp_path, src)
+    assert code == EXIT_REJECTED and res["rejected_at"] == "input" and "0.6 form" in res["reasons"][0]
+    assert not (out / "standardized.h5ad").exists()
 
 
 def test_a_subset_below_the_source_gates_is_rejected(tmp_path):
@@ -122,21 +135,21 @@ def test_rerun_archives_the_previous_subset(tmp_path):
 
 class _NoModel:
     def classify(self, state):
-        raise AssertionError("the model must not be called on a product with raw counts in X")
+        raise AssertionError("the model must not be called on a product whose X the probes cannot use")
 
 
-def test_raw_counts_in_x_are_rejected_by_probe_and_identify_columns(tmp_path):
+def test_x_that_is_neither_counts_nor_log1p_is_rejected_by_probe_and_identify_columns(tmp_path):
     from eca_pp.identify_columns.cli import main as identify
     from eca_pp.probe.cli import main as probe
 
     src = make_integration_h5ad(tmp_path / "ok.h5ad")
     A = ad.read_h5ad(src)
-    A.X = A.layers["counts"].copy()  # what the 2026-09-07 hand-made subset wrote
-    raw = tmp_path / "raw.h5ad"
-    A.write_h5ad(raw)
-    code = probe([str(raw), "-o", str(tmp_path / "p"), "--batch-col", "batch"])
+    A.X = A.X * 1.7  # rescaled: no longer log1p(normalize_total(counts)), and not counts
+    bad = tmp_path / "bad.h5ad"
+    A.write_h5ad(bad)
+    code = probe([str(bad), "-o", str(tmp_path / "p"), "--batch-col", "batch"])
     res = json.loads((tmp_path / "p" / "result.json").read_text())
-    assert code == EXIT_REJECTED and "raw counts" in res["reasons"][0]
-    code = identify([str(raw), "-o", str(tmp_path / "i")], classifier=_NoModel())
+    assert code == EXIT_REJECTED and "neither counts nor log1p" in res["reasons"][0]
+    code = identify([str(bad), "-o", str(tmp_path / "i")], classifier=_NoModel())
     res = json.loads((tmp_path / "i" / "result.json").read_text())
-    assert code == EXIT_REJECTED and res["status"] == "rejected" and "raw counts" in res["reasons"][0]
+    assert code == EXIT_REJECTED and res["status"] == "rejected" and "neither counts nor log1p" in res["reasons"][0]

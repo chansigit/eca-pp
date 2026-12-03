@@ -5,15 +5,19 @@
 > 起因：tabula-sapiens-clean（28 个器官）是 2026-09-07 用临时脚本从 tabula-sapiens 挑出来的，
 > X 里存的是原始计数，result.json 的数字也是从源产物照抄的；identify-columns 的探针做 HVG
 > 时对 X 取 expm1，结果溢出成无穷大而崩溃。从一个产物派生另一个产物，以后只走这一步。
+> **0.6.0（2026-12-02）**：标准形改为“X 是整数 counts，产物里只有这一个矩阵”
+> （[standardize 规格](standardize-spec.md) §2、§5.6）。本步的源和输出都是这一形态。
 
 ## 1. 输入
 
 - `src`：standardize 或 subset 的产物，可以给 OUTDIR，也可以给其中的 `standardized.h5ad`；
   同目录下的 `result.json` 的 status 必须是 `ok` 或 `needs_review`。
-- 源产物必须有整数的 `layers["counts"]`（I1），并且 `uns["eca_pp_standardize"]["species"]` 存在。
-  任一条件不满足，就以 rejected 结束（exit 2，`rejected_at: input`）。
+- 源产物必须是 0.6 的形态：`uns["eca_pp_standardize"]["X"] == "counts"`，X 的每个值都是非负整数（I1），
+  并且 `uns["eca_pp_standardize"]["species"]` 存在。任一条件不满足，就以 rejected 结束
+  （exit 2，`rejected_at: input`）。0.5.x 的产物（X 是 lognorm，counts 在 layer 里）不接受：
+  先用 0.6 的 standardize 重做它的输入，这样基因轴也落在固定基因表上。
 
-## 2. 筛选（全部在 `layers["counts"]` 上算，按严格大于判断）
+## 2. 筛选（全部在 X 的 counts 上算，按严格大于判断）
 
 | 参数 | 保留条件 | 被丢弃时记下的理由 |
 |---|---|---|
@@ -30,15 +34,17 @@
 
 | # | 不变量 | 本步的做法 |
 |---|---|---|
-| I1 | `layers["counts"]` = 整数原始 counts | 源产物 counts 中被保留的那些行，原样保留 |
-| I2 | `X` = log1p(normalize_total(counts, 1e4))，float32 | 在子集上重新计算（`build.finalize`） |
-| I3 | 基因空间 | 不变：不丢基因，`var` 原样保留 |
+| I1 | `X` = 整数原始 counts（uint32 CSR），唯一的矩阵 | 源产物 X 中被保留的那些行，原样保留 |
+| I2 | 不存归一化值 | 无事可做 |
+| I3 | 基因空间 | 不变：不丢基因，`var` 原样保留（固定基因表及其 `gene_space_sha256` 随之沿用） |
 | I4 | 四个 QC 列 | 先删掉源产物的 QC 列，再在子集上重新计算（所以不会产生 `__original` 备份列） |
 | I7 | 通过硬 QC 门 | 沿用源产物 result.json 的 `params`（min_cells、min_genes、no_gate）重新检查；不通过则 rejected（`final_gate`），不写 h5ad |
 | I8 | 溯源 | `uns["eca_pp_standardize"]` 沿用源产物；`uns["eca_pp_subset"]` 记录本步版本、源和筛选条件；result.json 见 §4 |
 
-- `obsp` 一律去掉：它们是全量产物上建的近邻图，不描述子集。
-- `--counts-only`：只留 counts 层，同时去掉 `obsm` 和 `varm`。
+- 输出只有 X、obs、var、uns：源文件里后来被加进去的 layers、obsm、obsp、varm 不带走，
+  名字记在 `metrics.dropped`。
+- obs 的删列规则与 standardize 相同（§5.6）：在子集里变成全缺失的列、变成重复的列被删掉并入账。
+- `--counts-only`：0.6.0 起没有作用（产物本来就只有 counts），保留这个参数是为了旧的调用不报错。
 
 ## 4. result.json
 
@@ -46,7 +52,7 @@
 
 - `step` 为 `subset`；
 - `species` 照抄源产物的值；
-- `metrics` 在子集上重新计算：`n_cells`、`n_vars`、`n_genes_detected`、`counts_integer`、`x_normalization`（`stancounts.detect_normalization`）、`qc`；
+- `metrics` 在子集上重新计算：`n_cells`、`n_vars`、`n_genes_detected`、`counts_integer`、`qc`、`dropped`；
 - `status` 沿用源产物的 `ok` / `needs_review`，源产物的 `reasons` 一并带上；
 - 新增 `derived_from` 一项，含：`src`、`src_sha256`、`src_step`、`src_step_version`、`filters`、`n_source_cells`、`n_dropped`。
 
@@ -54,9 +60,15 @@
 
 ## 5. 输入检查（integration-probe 与 identify-columns）
 
-两个步骤读入数据后，先用 `stancounts.detect_normalization` 检查 X：如果 X 不是 log1p
-（比如存的是原始计数），就以 rejected 结束（exit 2），并写明原因，让人先跑 standardize 或 subset。
-identify-columns 在调用模型之前就做这项检查。
+两个步骤读入数据后，先用 `stancounts.detect_normalization` 检查 X（`probe.x_form`）：
+
+- X 是整数 counts（0.6 的形态）：接受。probe 只取 `var["in_source"]` 为 True 的基因
+  （固定基因表里补的全零列不是数据），并在抽样出的细胞上自己算 log1p(normalize_total)。
+- X 是 log1p（0.5.x 的形态）：接受，照旧直接用。
+- 两者都不是（比如缩放过的值）：以 rejected 结束（exit 2），并写明原因。
+
+identify-columns 在调用模型之前就做这项检查。同一数据集的两种形态，probe 的结果只差在被合并的基因上
+（实测 Tabula Sapiens Eye、mca3.0 Bladder：归一化 iLISI 相差不超过 0.0015）。
 
 ## 6. CLI
 

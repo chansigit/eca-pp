@@ -21,6 +21,8 @@ def archive_outputs(outdir: str, step: str, src: str) -> None:
     names = {"result.json"}
     if step in ("standardize", "subset"):
         names.add("standardized.h5ad")
+    if step == "standardize":
+        names.add("merged_genes.csv.gz")
     if step == "subset":
         names.add("dropped_cells.csv.gz")
     elif step == "identify_columns":

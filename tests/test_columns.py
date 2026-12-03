@@ -60,7 +60,6 @@ def test_missing_source_is_a_noop():
 def test_qc_preserves_distinct_existing_backup():
     adata = ad.AnnData(X=sp.csr_matrix([[1, 2], [3, 0]]))
     adata.var_names = ["MT-ND1", "GAPDH"]
-    adata.layers["counts"] = adata.X.copy()
     adata.obs["pct_counts_mt"] = [77.0, 77.0]
     adata.obs["pct_counts_mt__original"] = [66.0, 66.0]
 

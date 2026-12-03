@@ -78,7 +78,7 @@ def _masked_sum_per_cell(C, mask, is_sparse: bool, n_cells: int) -> np.ndarray:
 
 
 def apply_qc(adata, species: str) -> dict:
-    """F5: write the four conventional QC obs columns from ``layers["counts"]``.
+    """F5: write the four conventional QC obs columns from the counts in X.
 
     mt/hb numerators come from stangene's exact per-species gene sets looked up
     on the harmonized ``var_names`` — no guessing. Pre-existing same-named obs
@@ -87,7 +87,7 @@ def apply_qc(adata, species: str) -> dict:
     """
     import stangene
 
-    counts = adata.layers["counts"]
+    counts = adata.X
     is_sparse = sp.issparse(counts)
     C = counts.tocsr(copy=True) if is_sparse else np.asarray(counts)
     if is_sparse:
@@ -120,9 +120,12 @@ def apply_qc(adata, species: str) -> dict:
         adata.obs[col] = vals
 
     med = (lambda a: float(np.median(a)) if n_cells else 0.0)
+    # On the species' gene space every mt/hb gene has a column: count the ones the source has.
+    measured = (adata.var["in_source"].to_numpy(dtype=bool) if "in_source" in adata.var.columns
+                else np.ones(len(names), dtype=bool))
     return {
-        "n_mt_genes": int(mt_mask.sum()),
-        "n_hb_genes": int(hb_mask.sum()),
+        "n_mt_genes": int((mt_mask & measured).sum()),
+        "n_hb_genes": int((hb_mask & measured).sum()),
         "overwritten_obs_cols": overwritten,
         "median_pct_counts_mt": med(pct_mt),
         "median_pct_counts_hb": med(pct_hb),

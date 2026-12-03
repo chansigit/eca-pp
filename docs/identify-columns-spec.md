@@ -97,7 +97,12 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   呈现伪病态"的采样偏差;候选集确定后计算一次抽样规模。
   相应地,**病态预检(§6.1)仅依据全量画像的组规模**,子样本仅用于计算
   整合指标。
-- 流程:抽样 → HVG → PCA → Harmony → 指标。
+- **输入的 X**(0.6.0 起,`probe.x_form`):整数 counts(0.6 的标准形)或 log1p(0.5.x 的标准形)
+  都接受;其他一律 rejected(exit 2),identify-columns 在调用模型之前检查。X 是 counts 时,probe 只取
+  `var["in_source"]` 为 True 的基因(物种固定基因表里补的全零列不是数据,不参与 HVG 分箱),并在
+  抽样出的细胞上计算 log1p(normalize_total(counts, 1e4)):每个细胞的归一化只依赖它自己,
+  所以先抽样再归一化与先归一化再抽样相同,不必归一化全量矩阵。
+- 流程:抽样 →(X 是 counts 时归一化)→ HVG → PCA → Harmony → 指标。
   **PCA 与 Harmony 用 brisc 计算**(0.5.8 起)。PCA 仍是 scanpy 的 `scale(max_value=10)` + `pca`:
   每个 HVG 缩放到零均值、单位方差并截断到 ±10,取 30 个主成分。brisc 的 PCA 是隐式缩放、不能截断,
   所以先把截断折进稀疏矩阵(只改非零元素,每列的常数项由中心化消去,不生成稠密矩阵),再让 brisc

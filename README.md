@@ -80,8 +80,9 @@ ECA-PP gives these recurring problems a shared treatment:
 
 ## 📦 What you get
 
-- **A standardized dataset.** An H5AD with counts, normalized expression,
-  standardized gene names, QC measurements, and preserved author metadata.
+- **A standardized dataset.** A compact, compressed H5AD holding integer counts
+  on a fixed gene list per species, standardized gene names, QC measurements,
+  and author metadata.
 
 - **Guidance for downstream analysis.** Proposed batch and existing cell-type
   columns, evidence for each selection, and an assessment of whether batch

@@ -53,7 +53,7 @@ qc:
 | f4a_species(物种推断) | 0.30s | 1% |
 | **f4_harmonize(23k 基因名统一)** | **16.38s** | **79%** |
 | f5_qc(QC 列计算) | 0.04s | — |
-| f7_build_write(lognorm + 写盘) | 3.27s | 16% |
+| f7_build_write(0.5.x:lognorm + 写盘;0.6.0 起:obs 删列 + 压缩写盘) | 3.27s | 16% |
 | **total** | **20.70s** | |
 
 结论:耗时大头是基因名统一(和基因数成正比),其余全部亚秒级。
@@ -132,8 +132,9 @@ done
 import anndata as ad
 A = ad.read_h5ad("data/out/Marrow/standardized.h5ad")
 
-A.layers["counts"]                  # 整数 counts(下游 doublets/HVG 用这个)
-A.X                                 # log1p(normalize_total(counts, 1e4)), float32
+A.X                                 # 整数 counts,uint32 稀疏;产物里唯一的矩阵(0.6.0 起)
+                                    # 要归一化值:eca_pp.standardize.build.lognorm(A.X)
+A.var["in_source"]                  # 基因轴是物种的固定基因表;False = 源里没有这个基因(全零列)
 A.obs[["total_counts", "n_genes_by_counts",
        "pct_counts_mt", "pct_counts_hb"]]      # 本步权威计算的 QC 列
 A.var[["original_feature_name", "mapping_status"]]   # 改名溯源

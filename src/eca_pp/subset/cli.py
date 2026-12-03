@@ -4,17 +4,17 @@ form (spec: docs/subset-spec.md).
 The source is a product of standardize or subset (its OUTDIR, or the
 standardized.h5ad in it, with result.json beside; status ok or needs_review).
 A cell is kept when every ``--obs COL=VALUE`` matches and its counts pass
-``--min-genes`` / ``--min-counts`` (strictly greater, on ``layers["counts"]``).
+``--min-genes`` / ``--min-counts`` (strictly greater, on the counts in X).
 
 Flow:
 
-    ①  source  result.json ready, integer counts layer (I1), species in uns
+    ①  source  result.json ready, counts in X (0.6 form, I1), species in uns
     ②  filter  per-cell drop reasons → OUTDIR/dropped_cells.csv.gz
     ③  QC      the four QC columns recomputed on the kept cells (I4)
     ④  gates   the source's hard gates re-checked on the subset (I7)
-    ⑤  build   X ← lognorm(counts) (I2); obsp dropped (the full product's
-               graph) and with --counts-only the other layers, obsm, varm,
-               both right after the load
+    ⑤  build   the same form as standardize writes: the counts of the kept
+               cells in X and nothing else; obs columns that became
+               all-missing or duplicates in the subset are dropped
     ⑥          atomic standardized.h5ad + result.json (step "subset",
                derived_from: source, its sha256, step and filters)
 
@@ -35,11 +35,9 @@ import time
 import anndata as ad
 import numpy as np
 import pandas as pd
-import scipy.sparse as sp
 
 from eca_pp import __version__
 from eca_pp.core.atomic_io import atomic_write
-from eca_pp.core.layers import layer_names
 from eca_pp.core.result import (
     EXIT_ERROR,
     EXIT_OK,
@@ -50,7 +48,7 @@ from eca_pp.core.result import (
 )
 from eca_pp.standardize import build
 from eca_pp.standardize.cli import _Stop, _Timer
-from eca_pp.standardize.qc import QC_COLS, apply_qc, count_n_genes_detected, is_integer_matrix
+from eca_pp.standardize.qc import QC_COLS, apply_qc, count_n_genes_detected
 
 log = logging.getLogger("eca_pp.subset")
 
@@ -69,11 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--obs", action="append", default=[], metavar="COL=VALUE",
                    help="keep cells whose obs COL equals VALUE (repeatable; all must match)")
     p.add_argument("--min-genes", type=int, default=None, metavar="N",
-                   help="keep cells with more than N detected genes in the counts layer")
+                   help="keep cells with more than N detected genes")
     p.add_argument("--min-counts", type=float, default=None, metavar="N",
                    help="keep cells with more than N total counts")
     p.add_argument("--counts-only", action="store_true",
-                   help="keep only the counts layer; drop the other layers, obsm and varm")
+                   help="no effect since 0.6.0: a product holds only its counts")
     return p
 
 
@@ -102,24 +100,6 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
-def _read(h5: str, counts_only: bool):
-    """The source. With --counts-only only obs, var, uns and layers['counts'] are read: X is recomputed and the
-    rest is dropped anyway, and a tabula-sapiens organ holds four more matrices of its size (12 GB on disk)."""
-    if not counts_only:
-        return ad.read_h5ad(h5)
-    import h5py
-    try:
-        from anndata.io import read_elem
-    except ImportError:  # anndata < 0.11
-        from anndata.experimental import read_elem
-    with h5py.File(h5, "r") as f:
-        if "counts" not in f.get("layers", {}):
-            return ad.read_h5ad(h5)  # ① rejects it
-        return ad.AnnData(obs=read_elem(f["obs"]), var=read_elem(f["var"]),
-                          uns=read_elem(f["uns"]) if "uns" in f else {},
-                          layers={"counts": read_elem(f["layers/counts"])})
-
-
 def drop_reasons(adata, filters, min_genes=None, min_counts=None) -> pd.Series:
     """Per cell, why it is not kept ('' = kept): every failed criterion, joined with '+'."""
     parts = []
@@ -128,8 +108,7 @@ def drop_reasons(adata, filters, min_genes=None, min_counts=None) -> pd.Series:
             raise _Stop(EXIT_REJECTED, "rejected", "input", [f"no obs column {col!r}"])
         parts.append(np.where(adata.obs[col].astype(str).to_numpy() == value, "", f"obs {col}!={value}"))
     if min_genes is not None or min_counts is not None:
-        C = sp.csr_matrix(adata.layers["counts"], copy=True)
-        C.eliminate_zeros()  # stored zeros are not detected genes (as qc.count_n_genes_detected)
+        C = adata.X  # no stored zeros (build.as_counts)
         if min_genes is not None:
             parts.append(np.where(np.diff(C.indptr) > min_genes, "", f"n_genes<={min_genes}"))
         if min_counts is not None:
@@ -140,8 +119,6 @@ def drop_reasons(adata, filters, min_genes=None, min_counts=None) -> pd.Series:
 
 
 def _run(args, res: dict) -> int:
-    from stancounts import detect_normalization
-
     timer = _Timer(res["metrics"].setdefault("timings", {}))
     filters = _filters(args.obs)
 
@@ -156,24 +133,19 @@ def _run(args, res: dict) -> int:
         raise _Stop(EXIT_REJECTED, "rejected", "input",
                     [f"source status {source.get('status')!r} is not ok or needs_review"])
     log.info("loading %s", h5)
-    adata = _read(h5, args.counts_only)
+    adata = ad.read_h5ad(h5)
     n_source = int(adata.n_obs)
-    if "counts" not in layer_names(adata) or not is_integer_matrix(adata.layers["counts"]):
-        raise _Stop(EXIT_REJECTED, "rejected", "input", ["source has no integer layers['counts'] (contract I1)"])
     provenance = dict(adata.uns.get("eca_pp_standardize") or {})
+    if provenance.get("X") != build.X_IS:
+        raise _Stop(EXIT_REJECTED, "rejected", "input",
+                    [f"source is not in the 0.6 form (counts in X; contract I1): it was made by eca-pp "
+                     f"{source.get('step_version')}. Run eca-pp-standardize 0.6 or later on its input first"])
     if not provenance.get("species"):
         raise _Stop(EXIT_REJECTED, "rejected", "input", ["source lacks uns['eca_pp_standardize']['species']"])
-    # The full product's graphs do not describe the subset; drop what is not kept before
-    # the subset copy (a tabula-sapiens organ carries dense scale_data of ~10 GB).
-    for key in list(adata.obsp.keys()):
-        del adata.obsp[key]
-    if args.counts_only:
-        for name in layer_names(adata):
-            if name != "counts":
-                del adata.layers[name]
-        for mapping in (adata.obsm, adata.varm):
-            for key in list(mapping.keys()):
-                del mapping[key]
+    try:  # the product form again, whatever was added to the file since: X alone, every value an integer
+        adata, left = build.slim(adata, adata.X)
+    except ValueError as exc:
+        raise _Stop(EXIT_REJECTED, "rejected", "input", [f"source X: {exc} (contract I1)"])
     res["species"] = source.get("species")
     res["derived_from"] = {"src": os.path.abspath(h5), "src_sha256": _sha256(h5),
                            "src_step": source.get("step"), "src_step_version": source.get("step_version"),
@@ -199,7 +171,7 @@ def _run(args, res: dict) -> int:
     res["metrics"]["qc"] = apply_qc(adata, provenance["species"])
 
     # ④ the source's hard gates, on the subset.
-    n_cells, nd = int(adata.n_obs), count_n_genes_detected(adata.layers["counts"])
+    n_cells, nd = int(adata.n_obs), count_n_genes_detected(adata.X)
     res["metrics"].update(n_cells=n_cells, n_vars=int(adata.n_vars), n_genes_detected=nd, counts_integer=True)
     gate = source.get("params") or {}
     if not gate.get("no_gate"):
@@ -211,10 +183,9 @@ def _run(args, res: dict) -> int:
     timer.lap("qc_gates")
 
     # ⑤ build.
-    build.finalize(adata, provenance)
+    res["metrics"]["dropped"] = {**left, **build.finalize(adata, provenance, keep_obs=QC_COLS)}
     adata.uns["eca_pp_subset"] = {"step_version": __version__, "src": res["derived_from"]["src"],
                                   "filters": json.dumps(res["derived_from"]["filters"])}
-    res["metrics"]["x_normalization"] = detect_normalization(adata.X)
     res["output"] = build.write_h5ad(adata, args.outdir)
     timer.lap("build_write")
     log.info("wrote %s (%d of %d cells)", res["output"], n_cells, n_source)

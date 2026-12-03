@@ -1,22 +1,39 @@
 """F7 — build the standard form and write it atomically (spec §4 ⑩, contract I1/I2).
 
-``attach_counts`` runs right after F2 so the counts layer is subset together with
-the rest of the AnnData by F4's gene dropping; ``finalize`` + ``write_h5ad`` run
-last. The lognorm X is computed here directly (scipy), so eca-pp does not
-depend on scanpy.
+The product holds one matrix (0.6.0): X, the integer counts, as CSR of uint32.
+``slim`` runs right after F2 and leaves everything else of the source behind
+(layers, obsm, obsp, varm, varp, raw), so F4's gene steps work on the counts
+alone; ``finalize`` + ``write_h5ad`` run last. ``lognorm`` is what a reader
+applies to X when it needs normalized values (the probe does); it is computed
+here directly (scipy), so eca-pp does not depend on scanpy.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 
+import anndata as ad
+import h5py
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
+from anndata.io import write_elem
+from anndata.io import write_h5ad as _write_h5ad
 
 from eca_pp.core.atomic_io import atomic_write
+from eca_pp.core.layers import layer_names
+from eca_pp.core.values import normalize_missing
 
 H5AD_FILENAME = "standardized.h5ad"
+MERGED_FILENAME = "merged_genes.csv.gz"
 TARGET_SUM = 1e4
+# uns["eca_pp_standardize"]["X"]: what the product's X holds. Products made before 0.6.0 have no such key: their X is
+# lognorm and their counts are in layers["counts"].
+X_IS = "counts"
+# gzip 4 with the byte shuffle: 1.5 bytes per count on disk against 7.4 uncompressed (2.3 without the shuffle);
+# level 9 saves 3% more and writes 7 to 14 times slower.
+GZIP = {"compression": "gzip", "compression_opts": 4}
 
 
 def lognorm(counts, target_sum: float = TARGET_SUM):
@@ -35,31 +52,103 @@ def lognorm(counts, target_sum: float = TARGET_SUM):
     return np.log1p(C * scale).astype(np.float32)
 
 
-def attach_counts(adata, counts, source: str) -> None:
-    """``layers["counts"] = counts``; a differently-named source layer is renamed
-    (i.e. deleted) so counts is never stored twice. Other layers are untouched."""
-    adata.layers["counts"] = counts
-    if source.startswith("layer:"):
-        name = source.split(":", 1)[1]
-        if name != "counts" and name in adata.layers:
-            del adata.layers[name]
+def as_counts(M):
+    """``M`` as a product's X: CSR of uint32, sorted indices, no stored zeros,
+    sharing no memory with ``M``. Every value is read (the integer checks
+    before F7 look at 200 cells); raises ``ValueError`` when one is not a
+    non-negative integer below 2**32."""
+    C = sp.csr_matrix(M)
+    d = C.data
+    if d.dtype.kind == "f":
+        r = np.rint(d)
+        if not (np.abs(d - r) <= 1e-6).all():  # NaN and inf fail too
+            raise ValueError(f"counts are not integers: {int((np.abs(d - r) > 1e-6).sum())} of {d.size} values "
+                             f"differ from a whole number by more than 1e-6, or are not finite")
+        d = r
+    if d.size and (d.min() < 0 or d.max() > np.iinfo(np.uint32).max):
+        raise ValueError(f"counts outside 0..2**32-1 (min {d.min():g}, max {d.max():g})")
+    C = sp.csr_matrix((d.astype(np.uint32), C.indices.copy(), C.indptr.copy()), shape=C.shape)
+    C.eliminate_zeros()
+    C.sort_indices()
+    return C
 
 
-def finalize(adata, provenance: dict) -> bool:
-    """X ← lognorm(counts); stash provenance in uns; drop ``.raw`` (its full
-    gene space would be misaligned after F4's dropping — counts live in layers).
-    Returns whether a raw was dropped."""
-    adata.X = lognorm(adata.layers["counts"])
-    raw_dropped = adata.raw is not None
-    if raw_dropped:
-        adata.raw = None
-    adata.uns["eca_pp_standardize"] = provenance
-    return raw_dropped
+def slim(adata, counts):
+    """``(product, left)``: a new AnnData with ``counts`` as X (``as_counts``)
+    and ``adata``'s obs, var and uns, and the names of what stays behind:
+    the other layers, obsm, obsp, varm, varp, and whether there was a raw."""
+    left = {"layers": sorted(n for n in layer_names(adata) if adata.layers[n] is not counts),
+            **{k: sorted(map(str, getattr(adata, k).keys())) for k in ("obsm", "obsp", "varm", "varp")},
+            "raw": adata.raw is not None}
+    return ad.AnnData(X=as_counts(counts), obs=adata.obs, var=adata.var, uns=adata.uns), left
+
+
+def _compared(values: pd.Series) -> pd.Series:
+    """A column as ``prune_obs`` compares it: numbers as float64, anything else
+    as text with the spellings of "not recorded" as NA."""
+    if pd.api.types.is_numeric_dtype(values.dtype):
+        return values.astype("float64")
+    return normalize_missing(values)
+
+
+def prune_obs(obs: pd.DataFrame, keep=()) -> dict:
+    """Drop, in place, the obs columns that say nothing more: every value
+    missing (NaN, blank, "NA", "None": ``normalize_missing``), or the same
+    values as an earlier column. A constant column stays, whatever it holds
+    ("unknown" is what the authors gave), and two constant columns never count
+    as duplicates: they are different fields with one value. ``keep`` columns
+    are never dropped and count as the earliest.
+
+    Returns ``{"obs_all_missing": [...], "obs_duplicate": {dropped: kept}}``.
+    """
+    keep = [c for c in keep if c in obs.columns]
+    all_missing, duplicate, seen = [], {}, {}
+    for col in [*keep, *(c for c in obs.columns if c not in keep)]:
+        v = _compared(obs[col])
+        if col not in keep and v.isna().all():
+            all_missing.append(col)
+            continue
+        if v.nunique(dropna=False) <= 1:
+            continue
+        key = (str(v.dtype), hashlib.sha1(pd.util.hash_pandas_object(v, index=False).to_numpy().tobytes()).digest())
+        first = seen.setdefault(key, col)
+        if first != col and col not in keep and v.equals(_compared(obs[first])):
+            duplicate[col] = first
+    obs.drop(columns=[*all_missing, *duplicate], inplace=True)
+    return {"obs_all_missing": [str(c) for c in all_missing],
+            "obs_duplicate": {str(c): str(k) for c, k in duplicate.items()}}
+
+
+def finalize(adata, provenance: dict, keep_obs=()) -> dict:
+    """The last step on a ``slim`` product, in place: prune obs (``prune_obs``),
+    keep of uns only its scalars and text (a source's neighbors, pca or colour
+    entries describe what was left behind), and put the provenance in
+    ``uns["eca_pp_standardize"]`` with what X holds. Returns what was dropped."""
+    dropped = prune_obs(adata.obs, keep_obs)
+    gone = [k for k, v in adata.uns.items() if not isinstance(v, (str, bytes, bool, int, float, np.generic))]
+    for key in gone:
+        del adata.uns[key]
+    dropped["uns"] = sorted(str(k) for k in gone if not str(k).startswith("eca_pp_"))  # ours are written anew
+    adata.uns["eca_pp_standardize"] = {**provenance, "X": X_IS}
+    return dropped
 
 
 def write_h5ad(adata, outdir: str) -> str:
-    """Atomically write ``outdir/standardized.h5ad``; returns the path."""
+    """Atomically write ``outdir/standardized.h5ad``, compressed (``GZIP``);
+    returns the path. X is written apart from the rest because it alone takes
+    the byte shuffle: HDF5 refuses filters on the scalar entries of uns."""
     path = os.path.join(outdir, H5AD_FILENAME)
     with atomic_write(path) as tmp:
-        adata.write_h5ad(tmp)
+        _write_h5ad(tmp, ad.AnnData(obs=adata.obs, var=adata.var, uns=adata.uns), **GZIP)
+        with h5py.File(tmp, "a") as f:
+            write_elem(f, "X", adata.X, dataset_kwargs={**GZIP, "shuffle": True})
+    return path
+
+
+def write_merged(merged, outdir: str) -> str:
+    """Atomically write ``outdir/merged_genes.csv.gz`` (the source features of
+    every gene that had several; header only when there is none)."""
+    path = os.path.join(outdir, MERGED_FILENAME)
+    with atomic_write(path) as tmp:
+        merged.to_csv(tmp, index=False, compression="gzip")
     return path

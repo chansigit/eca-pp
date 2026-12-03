@@ -7,13 +7,18 @@ Run on a compute node:  bash run.sh test tests -q
 from __future__ import annotations
 
 import anndata as ad
+import h5py
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 from dsets import G, N, lognorm, make_counts, ref_genes, run_cli, write_h5ad
 
 import eca_pp.standardize.species as species_ladder
+from eca_pp.core.layers import layer_names
 from eca_pp.core.result import EXIT_BLOCKED, EXIT_OK, EXIT_REJECTED
+from eca_pp.standardize import build, harmonize
+from eca_pp.standardize.qc import QC_COLS
 
 _T1_NONE = {"species": None, "confidence": 0.0, "evidence": {"rule": "insufficient"}}
 
@@ -140,7 +145,7 @@ def test_unmapped_dropped_by_default(tmp_path):
     h = res["metrics"]["harmonization"]
     assert h["genes_dropped"]["unmapped"] == 50 and h["genes_kept"] == G
     out = ad.read_h5ad(res["output"])
-    assert out.n_vars == G
+    assert out.n_vars == h["gene_space"]["gene_space_n"] and out.var["in_source"].sum() == G
     assert not any(n.startswith("FAKEGENE") for n in out.var_names)
 
 def test_keep_unmapped_flag(tmp_path):
@@ -232,32 +237,100 @@ def test_zero_mt_hb_hits_are_normal(tmp_path):
 
 def test_standard_form_contract(tmp_path):
     c = make_counts()
-    src = write_h5ad(tmp_path / "s.h5ad", lognorm(c), {"RNA_raw": sp.csr_matrix(c)})
+    src = write_h5ad(tmp_path / "s.h5ad", lognorm(c), {"RNA_raw": sp.csr_matrix(c), "scaled": lognorm(c)})
+    A = ad.read_h5ad(src)
+    A.obsm["X_umap"] = np.zeros((N, 2))
+    A.obsp["connectivities"] = sp.identity(N, format="csr")
+    A.varm["PCs"] = np.zeros((G, 3))
+    A.uns.update(title="a study", n_donors=3, neighbors={"params": {"n_neighbors": 15}})
+    A.write_h5ad(src)
     code, res = run_cli(tmp_path, src)
     assert code == EXIT_OK
     out = ad.read_h5ad(res["output"])
-    # I1: single counts layer (the odd-named source layer was renamed away);
-    # anndata >=0.13 additionally exposes X as layers[None] — not a real layer.
-    assert {k for k in out.layers.keys() if k is not None} == {"counts"}
-    L = out.layers["counts"]
-    Ld = np.asarray(L.todense()) if sp.issparse(L) else np.asarray(L)
-    assert np.allclose(Ld, np.round(Ld))
-    # I2: X = log1p(normalize_total(counts, 1e4)), float32
-    assert out.X.dtype == np.float32
-    row = np.asarray(out.X[0].todense()).ravel() if sp.issparse(out.X) \
-        else np.asarray(out.X[0]).ravel()
-    crow = Ld[0]
-    expect = np.log1p(crow / crow.sum() * 1e4)
-    np.testing.assert_allclose(row, expect, rtol=1e-5, atol=1e-5)
-    # I3/I8: provenance in var + uns
-    for col in ("original_feature_name", "mapping_status", "gene_symbol_harmonized"):
+    # I1/I2: one matrix, X, the integer counts as CSR of uint32; none of the source's other matrices
+    assert sp.isspmatrix_csr(out.X) and out.X.dtype == np.uint32 and out.X.has_sorted_indices
+    assert not layer_names(out) and not (len(out.obsm) or len(out.obsp) or len(out.varm)) and out.raw is None
+    pos = pd.Index(out.var["gene_id_harmonized"]).get_indexer(ref_genes()[1])
+    np.testing.assert_array_equal(out.X[:, pos].toarray(), c)   # every source gene's counts, unchanged
+    assert out.X.sum() == c.sum()
+    assert res["metrics"]["dropped"] == {
+        "layers": ["scaled"], "obsm": ["X_umap"], "obsp": ["connectivities"], "varm": ["PCs"], "varp": [],
+        "raw": False, "obs_all_missing": [], "obs_duplicate": {}, "uns": ["neighbors"]}
+    # written compressed: gzip, and the byte shuffle on X
+    with h5py.File(res["output"]) as f:
+        d = f["X/data"]
+        assert d.dtype == np.uint32 and d.compression == "gzip" and d.shuffle and f["X/indices"].shuffle
+        assert f["obs/total_counts"].compression == "gzip"
+    # I3/I8: provenance in var + uns; of the source's uns, the scalars and text
+    for col in ("original_feature_name", "mapping_status", "gene_id_harmonized"):
         assert col in out.var.columns
+    assert "gene_symbol_harmonized" not in out.var.columns  # the symbol is var_names, not kept twice
     prov = out.uns["eca_pp_standardize"]
-    assert prov["counts_source"] == "layer:RNA_raw"
-    assert prov["species"] == "human"
+    assert prov["X"] == "counts" and prov["counts_source"] == "layer:RNA_raw" and prov["species"] == "human"
+    assert out.uns["title"] == "a study" and out.uns["n_donors"] == 3 and "neighbors" not in out.uns
     # I4: the four QC columns
-    for col in ("pct_counts_mt", "pct_counts_hb", "total_counts", "n_genes_by_counts"):
+    for col in QC_COLS:
         assert col in out.obs.columns
+    np.testing.assert_array_equal(out.obs["total_counts"], c.sum(axis=1))
+
+
+def test_features_of_one_gene_are_summed_on_the_species_gene_list(tmp_path):
+    syms, ids = ref_genes("human", G)
+    c = make_counts(g=G + 1)
+    # the last feature is the first gene again, under another name (as two annotation versions give)
+    src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(c), var_names=[*syms, "OLD_NAME"], gene_ids=[*ids, ids[0]])
+    code, res = run_cli(tmp_path, src)
+    assert code == EXIT_OK
+    h = res["metrics"]["harmonization"]
+    assert (h["genes_merged"], h["features_merged"], h["genes_in_source"]) == (1, 2, G)
+    out = ad.read_h5ad(res["output"])
+    # the fixed list: every gene of the reference under its name, in its order, whatever the source has
+    space, stamp = harmonize.gene_space("human")
+    assert list(out.var_names) == list(space["name"]) and list(out.var["gene_id_harmonized"]) == list(space.index)
+    assert res["metrics"]["n_vars"] == out.n_vars == len(space) == stamp["gene_space_n"]
+    assert out.uns["eca_pp_standardize"]["gene_space_sha256"] == stamp["gene_space_sha256"] \
+        == h["gene_space"]["gene_space_sha256"]
+    measured = out.var["in_source"].to_numpy()
+    assert measured.sum() == G and out.X[:, ~measured].nnz == 0
+    j = list(space.index).index(ids[0])
+    np.testing.assert_array_equal(out.X[:, j].toarray().ravel(), c[:, 0] + c[:, G])
+    assert out.var["n_source_features"].iloc[j] == 2
+    assert out.var["original_feature_name"].iloc[j] == f"{syms[0]}|OLD_NAME"
+    assert out.X.sum() == c.sum()   # merged, not lost
+    merged = pd.read_csv(tmp_path / "out" / "merged_genes.csv.gz")
+    assert list(merged["original_feature_name"]) == [syms[0], "OLD_NAME"]
+    assert list(merged["total_counts"]) == [c[:, 0].sum(), c[:, G].sum()]
+    assert set(merged["n_cells_2plus"]) == {int(((c[:, 0] > 0) & (c[:, G] > 0)).sum())}
+
+
+def test_obs_columns_that_say_nothing_more_are_dropped(tmp_path):
+    c = make_counts()
+    donor = np.array(["d1", "d2", "d3"] * (N // 3))
+    obs = {"donor": donor, "donor_again": donor,                  # the same values: the later one goes
+           "tissue": ["Eye"] * N, "organ": ["Eye"] * N,           # two fields with one value each: both stay
+           "empty": [np.nan] * N, "na_text": ["NA"] * N,          # nothing recorded
+           "unknown": ["unknown"] * N,                            # what the authors gave
+           "n_umi": c.sum(axis=1)}                                # equals our total_counts, which is the one kept
+    src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(c), obs=obs)
+    code, res = run_cli(tmp_path, src)
+    assert code == EXIT_OK
+    d = res["metrics"]["dropped"]
+    assert sorted(d["obs_all_missing"]) == ["empty", "na_text"]
+    assert d["obs_duplicate"] == {"donor_again": "donor", "n_umi": "total_counts"}
+    cols = set(ad.read_h5ad(res["output"]).obs.columns)
+    assert cols == {"donor", "tissue", "organ", "unknown", *QC_COLS}
+
+
+def test_as_counts_reads_every_value():
+    M = sp.csr_matrix(np.array([[1.0, 0, 2.0], [0, 3.0, 0]], dtype=np.float32))
+    C = build.as_counts(M)
+    assert C.dtype == np.uint32 and C.toarray().tolist() == [[1, 0, 2], [0, 3, 0]]
+    for bad in (1.5, -1.0, np.nan, 2.0 ** 33):
+        B = M.astype(np.float64)
+        B.data[1] = bad
+        with pytest.raises(ValueError):
+            build.as_counts(B)
+    assert build.as_counts(np.array([[0, 7], [1, 0]])).nnz == 2   # dense in, sparse out
 
 def test_rerun_is_reproducible(tmp_path):
     src = write_h5ad(tmp_path / "s.h5ad", sp.csr_matrix(make_counts()))
@@ -307,8 +380,7 @@ def test_raw_with_more_genes_is_preferred(tmp_path):
     assert exp["dropped_layers"] == ["counts"]
     assert res["metrics"]["counts_source"].startswith("recovered")
     out = ad.read_h5ad(res["output"])
-    assert out.n_vars >= G - 10 and out.raw is None
-    assert {k for k in out.layers.keys() if k is not None} == {"counts"}
+    assert out.var["in_source"].sum() >= G - 10 and out.raw is None and not layer_names(out)
     assert out.uns["eca_pp_standardize"]["raw_expanded"] == "true"
 
 
@@ -328,7 +400,7 @@ def test_raw_expansion_can_be_disabled(tmp_path):
     exp = res["metrics"]["raw_expansion"]
     assert not exp["applied"] and "disabled" in exp["reason"]
     assert res["metrics"]["counts_source"] == "layer:counts"
-    assert res["metrics"]["n_vars"] == 2000
+    assert res["metrics"]["harmonization"]["genes_in_source"] == 2000
 
 
 def test_raw_that_does_not_cover_x_is_left_alone(tmp_path):

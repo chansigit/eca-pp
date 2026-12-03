@@ -157,7 +157,7 @@ def test_too_few_genes_rejects(tmp_path):
 
 def test_misnamed_counts_layer_is_ignored_and_dropped(tmp_path):
     """A float layer called "counts" is treated as absent: counts come from
-    elsewhere, the layer is dropped from the output, and result.json says so."""
+    elsewhere, and result.json says so."""
     c = make_counts()
     src = write_h5ad(tmp_path / "s.h5ad", lognorm(c), {"counts": lognorm(c)})
     code, res = run_cli(tmp_path, src)
@@ -166,8 +166,8 @@ def test_misnamed_counts_layer_is_ignored_and_dropped(tmp_path):
     assert res["metrics"]["ignored_counts_layers"] == ["counts"]
     assert any("named like counts" in r for r in res["reasons"])
     out = ad.read_h5ad(res["output"])
-    L = out.layers["counts"]
-    assert is_integer_matrix(L)
+    assert out.X.dtype == np.uint32 and is_integer_matrix(out.X)
+    assert res["metrics"]["dropped"]["layers"] == ["counts"]
     assert out.uns["eca_pp_standardize"]["ignored_counts_layers"] == "counts"
 
 

@@ -27,6 +27,7 @@ import pandas as pd
 
 from eca_pp.core.colspec import ColumnSpecError, resolve_spec
 from eca_pp.core.result import EXIT_ERROR, EXIT_OK, EXIT_REJECTED, new_result, write_result
+from eca_pp.standardize.build import lognorm
 
 log = logging.getLogger("eca_pp.probe")
 
@@ -67,20 +68,22 @@ class _Stop(Exception):
         self.reasons = reasons
 
 
-def x_problem(X) -> str | None:
-    """Why X is not the standard form's log1p(normalize_total(counts)) (contract I2),
-    or None. Raw counts in X break HVG selection (the seurat flavor applies expm1):
-    a hand-made subset of tabula-sapiens did, 2026-09-07."""
+def x_form(X) -> tuple[str | None, str | None]:
+    """What a product's X holds: ``("counts", None)`` (the standard form since
+    0.6.0, contract I1) or ``("log1p", None)`` (log1p(normalize_total(counts)),
+    the form before), else ``(None, why it is neither)``. Whole numbers decide
+    first: a matrix of small counts also passes the log1p test."""
     from stancounts import detect_normalization
 
     if X is None:
-        return "X is missing; run eca-pp-standardize or eca-pp-subset first"
+        return None, "X is missing; run eca-pp-standardize or eca-pp-subset first"
     d = detect_normalization(X)
+    if d["is_integer"]:
+        return "counts", None
     if d["is_log1p"]:
-        return None
-    kind = "raw counts" if d["is_integer"] else "values that are not log1p-normalised"
-    return (f"X holds {kind} (max {d['max_value']:.4g}), not the standard form's "
-            f"log1p(normalize_total(counts)); run eca-pp-standardize or eca-pp-subset first")
+        return "log1p", None
+    return None, (f"X holds values that are neither counts nor log1p-normalised (max {d['max_value']:.4g}); "
+                  f"run eca-pp-standardize or eca-pp-subset first")
 
 
 def _group_stats(values: pd.Series) -> dict:
@@ -239,7 +242,7 @@ def _run(args, res: dict, adata=None) -> int:
 
     if adata is None:
         adata = ad.read_h5ad(args.src)
-    problem = x_problem(adata.X)
+    form, problem = x_form(adata.X)
     if problem:
         raise _Stop(EXIT_REJECTED, [problem])
     if adata.n_obs < MIN_CELLS:
@@ -270,7 +273,13 @@ def _run(args, res: dict, adata=None) -> int:
     # One seeded, group-preserving subsample for this candidate.
     n_keep = min(args.n_cells, adata.n_obs)
     idx = _stratified_indices(batch_full, n_keep, args.seed)
-    A = adata[idx].copy()
+    # Counts in X (0.6 form): the genes the source does not have are not data, and the
+    # normalization runs here, on the sampled cells (a cell's values depend on no other cell).
+    measured = (adata.var["in_source"].to_numpy(dtype=bool)
+                if form == "counts" and "in_source" in adata.var.columns else slice(None))
+    A = adata[idx, measured].copy()
+    if form == "counts":
+        A.X = lognorm(A.X)
     batch = batch_full.iloc[idx]
     n_b = int(batch.nunique())
     res["metrics"]["n_cells_sampled"] = n_keep

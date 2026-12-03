@@ -14,13 +14,19 @@ Flow (spec §4):
     ⑥  F3-final authoritative re-check of both gates on the true counts
     ⑦  F4a      species resolution ladder (T0 --species → T1 infer → T2 --llm → T3 block)
                 (an unknown --species code is rejected up front, before any load)
-    ⑧  F4       harmonize gene names; drop unmappable features (default); re-gate
+    ⑥b F7a      slim: from here on the object is the counts (X, CSR of uint32),
+                obs, var and uns; the source's other matrices are left behind
+    ⑧  F4       harmonize gene names; drop unmappable features (default); sum the
+                features of one gene and lay the genes on the species' fixed list;
+                re-gate
     ⑨  F5       authoritative QC obs columns on the final gene space
-    ⑩  F7       build (counts layer + lognorm X + provenance) → atomic standardized.h5ad
+    ⑩  F7       build (prune obs and uns, provenance) → atomic, compressed
+                standardized.h5ad
     ⑪          atomically write result.json; exit per spec §7
 
-Produces ``OUTDIR/standardized.h5ad`` + ``OUTDIR/result.json``. report.md /
-qc.png and metacols (F6/F8) join in v0.3; the CLI signature only grows.
+Produces ``OUTDIR/standardized.h5ad`` + ``OUTDIR/merged_genes.csv.gz`` +
+``OUTDIR/result.json``. The product holds one matrix, the counts in X (0.6.0).
+report.md / qc.png and metacols (F6/F8) join later; the CLI signature only grows.
 """
 
 from __future__ import annotations
@@ -38,7 +44,7 @@ from eca_pp import __version__
 from eca_pp.core.layers import has_layers
 from eca_pp.standardize import build, countsloc, harmonize, rawspace
 from eca_pp.standardize import species as species_ladder
-from eca_pp.standardize.qc import apply_qc, count_n_genes_detected, has_negative
+from eca_pp.standardize.qc import QC_COLS, apply_qc, count_n_genes_detected, has_negative
 from eca_pp.core.result import (
     EXIT_BLOCKED,
     EXIT_ERROR,
@@ -252,13 +258,18 @@ def _run(args, res: dict) -> int:
 
     if loc.ignored_layers:
         res["metrics"]["ignored_counts_layers"] = list(loc.ignored_layers)
-        for name in loc.ignored_layers:  # never carry a misleading "counts" along
-            del adata.layers[name]
     timer.lap("f3_gates")
 
-    # Attach counts as the canonical layer NOW so F4's gene dropping subsets it
-    # together with X and every other layer (F7's first half).
-    build.attach_counts(adata, loc.counts, loc.source)
+    # F7's first half, NOW: the counts become X and the source's other matrices
+    # are left behind, so F4 and F5 work on the counts alone. This is also the
+    # first time every value is read: the integer checks so far are sampled.
+    try:
+        adata, dropped = build.slim(adata, loc.counts)
+    except ValueError as exc:
+        raise _Stop(EXIT_BLOCKED, "needs_review", None,
+                    [f"counts from {loc.source!r}: {exc} — decide with --counts-layer"])
+    res["metrics"]["dropped"] = dropped
+    timer.lap("f7a_slim")
 
     # ⑦ F4a — species resolution ladder.
     try:
@@ -279,17 +290,21 @@ def _run(args, res: dict) -> int:
     # ⑧ F4 — harmonize gene names; drop unmappable features (default); re-gate.
     adata, hstats, hreasons = harmonize.harmonize_genes(
         adata, spec.resolved, keep_unmapped=args.keep_unmapped)
+    adata, gstats, merged = harmonize.to_gene_space(adata, spec.resolved)
+    hstats.update(gstats)
     res["metrics"]["harmonization"] = hstats
     res["metrics"]["n_vars"] = int(adata.n_vars)
     review.extend(hreasons)
-    nd = count_n_genes_detected(adata.layers["counts"])
+    nd = count_n_genes_detected(adata.X)
     res["metrics"]["n_genes_detected"] = nd
     if gates and nd < args.min_genes:
         raise _Stop(EXIT_REJECTED, "rejected", "final_gate",
                     [f"n_genes_detected {nd} < min_genes {args.min_genes} "
                      f"after dropping unmappable features"])
-    log.info("harmonized: %d genes kept, %d genes dropped", hstats["genes_kept"],
-             sum(hstats["genes_dropped"].values()))
+    log.info("harmonized: %d features kept, %d dropped; %d genes in the source (%d of them from "
+             "%d features), on the gene space of %d", hstats["genes_kept"],
+             sum(hstats["genes_dropped"].values()), hstats["genes_in_source"], hstats["genes_merged"],
+             hstats["features_merged"], hstats["gene_space"]["gene_space_n"])
     timer.lap("f4_harmonize")
 
     # ⑨ F5 — authoritative QC obs columns on the final gene space. Zero mt/hb
@@ -304,7 +319,7 @@ def _run(args, res: dict) -> int:
     timer.lap("f5_qc")
 
     # ⑩ F7 — build the standard form and write it atomically.
-    raw_dropped = build.finalize(adata, {
+    dropped.update(build.finalize(adata, {
         "step_version": __version__,
         "species": spec.resolved,
         "species_code": spec.code or "",
@@ -313,9 +328,12 @@ def _run(args, res: dict) -> int:
         "counts_adopted_by": loc.adopted_by,
         "ignored_counts_layers": ",".join(loc.ignored_layers),
         "raw_expanded": "true" if expansion.applied else "false",
-    })
-    if raw_dropped:
-        res["metrics"]["raw_dropped"] = True
+        **hstats["gene_space"],
+    }, keep_obs=QC_COLS))
+    if dropped["obs_all_missing"] or dropped["obs_duplicate"]:
+        log.info("obs: dropped %d all-missing and %d duplicate columns",
+                 len(dropped["obs_all_missing"]), len(dropped["obs_duplicate"]))
+    build.write_merged(merged, args.outdir)
     res["output"] = build.write_h5ad(adata, args.outdir)
     timer.lap("f7_build_write")
     log.info("wrote %s", res["output"])

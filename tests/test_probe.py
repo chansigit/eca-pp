@@ -125,6 +125,27 @@ def test_in_memory_dataset_gives_the_file_result(tmp_path):
     assert a.shape == shape and a.obs.equals(obs)      # the caller's dataset is untouched
 
 
+def test_counts_in_x_give_the_result_of_the_log1p_form(tmp_path):
+    """The 0.6 form (counts in X) is normalized by the probe itself, and the genes the
+    source does not have (all-zero columns of the species' list) change nothing."""
+    import anndata as ad
+    import scipy.sparse as sp
+    src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0)
+    old = ad.read_h5ad(src)
+    C = old.layers["counts"].astype(np.uint32)
+    new = ad.AnnData(X=C, obs=old.obs, var=old.var[[]])
+    padded = ad.AnnData(X=sp.hstack([C, sp.csr_matrix((C.shape[0], 50), dtype=np.uint32)]).tocsr(), obs=old.obs)
+    padded.var["in_source"] = [True] * C.shape[1] + [False] * 50
+    got = {}
+    for name, a in (("old", old), ("new", new), ("padded", padded)):
+        assert main([str(src), "--batch-col", "batch", "--n-cells", "600", "-o", str(tmp_path / name)], adata=a) == 0
+        got[name] = json.loads((tmp_path / name / "result.json").read_text())["metrics"]
+        got[name].pop("timings")
+    assert got["new"] == got["padded"]
+    for key in ("ilisi_norm_pre", "ilisi_norm_post", "pc_regression_r2"):
+        assert abs(got["new"][key] - got["old"][key]) <= 0.002
+
+
 def test_stratified_sample_preserves_rare_batch_and_is_reproducible():
     import pandas as pd
     batch = pd.Series(["common"] * 999 + ["rare"])
