@@ -30,7 +30,7 @@ exec apptainer exec --cleanenv \
   V="$REPO/.ctr-venv/bin"
   echo "[container] pip install from local sources, brisc from $BRISC_WHEEL ..."
   "$V/pip" install -q --cache-dir "$PIP_CACHE" \
-      "$BRISC_WHEEL" "$STANCOUNTS_SRC" "$STANGENE_SRC" "$REPO[probe,agent]" pytest
+      "$BRISC_WHEEL" "$STANCOUNTS_SRC" "$STANGENE_SRC" "$REPO[probe,openai]" pytest
   cd "$REPO"
   echo "[container] running acceptance suite ..."
   exec "$V/python" -m pytest tests -q

@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/eca-pp/"><img src="https://img.shields.io/pypi/v/eca-pp?style=flat&amp;logo=pypi&amp;logoColor=white&amp;color=258B81" alt="ECA-PP version on PyPI"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&amp;logo=python&amp;logoColor=white" alt="Python 3.10 or newer"></a>
+  <a href="https://github.com/chansigit/eca-pp/tags"><img src="https://img.shields.io/github/v/tag/chansigit/eca-pp?style=flat&amp;logo=github&amp;logoColor=white&amp;color=258B81" alt="ECA-PP latest release"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat&amp;logo=python&amp;logoColor=white" alt="Python 3.12"></a>
   <a href="#where-it-fits"><img src="https://img.shields.io/badge/Input-H5AD-64748B?style=flat" alt="Starts from H5AD data"></a>
   <a href="https://github.com/chansigit/eca-rsi"><img src="https://img.shields.io/badge/Ecosystem-Ensemble_Cell_Atlas-258B81?style=flat" alt="Part of the Ensemble Cell Atlas ecosystem"></a>
 </p>
@@ -131,15 +131,22 @@ an interactive version with search, zoom, and guided views.
 
 ### 1. Install
 
-Use Python 3.10 or newer, preferably in a dedicated environment. ECA-PP runs on CPUs.
+ECA-PP runs on CPUs under Linux with Python 3.12: its integration trials use our build of
+[brisc](https://github.com/chansigit/brisc), made for CPython 3.12 and glibc 2.39 or newer.
+Install release v0.6.1 from GitHub, preferably in a dedicated environment:
 
 ```bash
-pip install "eca-pp[probe,openai]==0.5.1"
+pip install \
+  "stangene @ https://github.com/chansigit/stangene/archive/df3344821f822f51d0847e697c5a086975d24695.tar.gz" \
+  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.1.tar.gz" \
+  --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812
 ```
 
-This also installs `stancounts` and `stangene`, the counts-recovery and gene-mapping
-dependencies. To work on ECA-PP itself, clone this repository and use
-`pip install ".[probe,openai]"` instead.
+This also installs [stancounts](https://github.com/chansigit/stancounts) and
+[stangene](https://github.com/chansigit/stangene), the counts-recovery and gene-mapping
+dependencies. `--find-links` is where pip finds the brisc build; without it the install
+fails. To work on ECA-PP itself, clone this repository and run
+`pip install ".[probe,openai]"` with the same `stangene` and `--find-links` arguments.
 
 ### 2. Run it
 
@@ -158,7 +165,7 @@ the first one succeeds. The rest of this section runs the steps one at a time.
 Replace `your-data.h5ad` with your input file:
 
 ```bash
-eca-pp-standardize your-data.h5ad -o results/standardize
+eca-pp standardize your-data.h5ad -o results/standardize
 ```
 
 Open **`results/standardize/result.json`** to check the outcome. A successful run
@@ -186,7 +193,7 @@ or specifying the species and counts layer.
 After successful standardization, run:
 
 ```bash
-eca-pp-identify-columns results/standardize/standardized.h5ad \
+eca-pp identify-columns results/standardize/standardized.h5ad \
   -o results/columns
 ```
 

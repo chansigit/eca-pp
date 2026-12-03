@@ -154,16 +154,19 @@ A.uns["eca_pp_standardize"]       # {step_version, species, counts_source, ...}
 
 ## 7. 别的机器 / 容器
 
-代码零集群依赖:任意机器
+代码零集群依赖:任意 Linux 机器,Python 3.12(brisc 的 wheel 要 CPython 3.12、glibc ≥ 2.39)。
+在本 repo 的 checkout 里:
 
 ```bash
-pip install git+https://github.com/chansigit/stancounts \
-            git+https://github.com/chansigit/stangene
-pip install ".[probe,agent]"        # 本 repo 的 checkout
+pip install "stangene @ https://github.com/chansigit/stangene/archive/df3344821f822f51d0847e697c5a086975d24695.tar.gz" \
+            ".[probe,openai]" \
+            --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812
 ```
 
-Sherlock 容器环境用 `bash scripts/test-in-container.sh` 一键验证
-(python:3.12-slim + Apptainer)。
+`--find-links` 是我们 brisc 构建的所在,不加则装不上;stangene 0.6 不在 PyPI 上,所以从 GitHub 取。
+
+Sherlock 上的 `eca-pp` 命令跑的是发布镜像 `eca/images/eca-pp-<版本>.sif`(`container/build-image.sh`
+构建);`bash scripts/test-in-container.sh` 在 python:3.12-slim 里从源码装一遍并跑测试。
 
 ## 8. 识别批次列 / 细胞类型列(identify-columns)
 
