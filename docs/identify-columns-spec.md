@@ -157,7 +157,7 @@ scVI / MrVI),批次列的身份判定与层级选择与整合方法无关。已�
 ```bash
 eca-pp-identify-columns SRC.h5ad -o OUTDIR \
     [--max-probes 4] [--n-cells 5000] [--no-probe] [--seed 0] [--model ID]
-    [--platform auto|droplet|plate|microwell|split-pool]
+    [--platform auto|droplet|plate|microwell|split-pool] [--batch COL|none]
 ```
 
 流程:
@@ -182,6 +182,13 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   cell_type 照常产出。
 - `--no-probe`:仅输出画像、分类与细胞类型;batch=null、exit 0,
   记录 `probe_disabled` warning。
+- `--batch COL|none`(0.6.2,owner 2026-12-04):运行的人指定 batch,用于探针分不清的数据。
+  Tahoe-100M 的 `sample` 是 Parse 第一轮的孔,一孔一种药,探针把它当批次采纳,校正掉的是药物效应。
+  `none`:batch=null,不做试验,`batch_evidence` 记 `set by the driver: --batch none`;sample 仍取阶梯里
+  第一个 rung-1 列(`sample_unit` = sample)。`COL`:须是 obs 的分组候选(平台排除的列如 split-pool 的
+  `sublibrary` 也可以),只试这一列;batch 就是它,判定 adopted 时 correction=recommended,其余为
+  unnecessary(rejected 在 evidence 里注明)。不是分组候选时 exit 1。模型照常调用,cell_type 仍由它定。
+  选项记在 `params.batch`。
 - `--model ID`(或环境变量 `ECA_PP_AGENT_MODEL`):指定模型;缺省随 `HARNESS`。
   实际模型记录在 `classification.usage.model`,汇总于 `metrics.llm.models`。
 - `AGENT_WALL_MIN`:单次 agent run 墙钟上限,默认 6 分钟(medium reasoning 需要)。
@@ -312,6 +319,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
 | 单批次数据(无分组列) | 判定 ③,batch=null,exit 0 |
 | Agent 不可用 | 确定性 policy 接管并继续,exit 0,warning 完整 |
 | `--no-probe` | batch=null,cell type 尽力识别,exit 0,`probe_disabled` warning |
+| `--batch none` / `--batch COL` | batch=null 不试验 / 只试 COL 且 batch=COL;不存在的列 exit 1 |
 | 仅有 cluster、没有作者 annotation | cell_type=null,exit 0,warning 说明原因 |
 | 常量作者 annotation | 正常输出该列 |
 | 分类校验(mock SDK) | 排除列 / 不可探测列 / cluster 列 / 标识符被退回;合法答案通过 |

@@ -119,6 +119,22 @@ def test_scripted_adopt_flow(tmp_path):
     assert "cell_type" not in evidence["probeable_batch_columns"]
 
 
+def test_driver_batch_none_and_column(tmp_path):
+    # --batch (owner 2026-12-04): none leaves the batch null without probing; a column is probed alone, even
+    # one the classifier did not rank, and stays the batch whatever the verdict.
+    src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0)
+    code, res, _ = run(tmp_path, src, ScriptedClassifier([], "cell_type"), "--batch", "none")
+    assert code == 0 and res["columns"]["batch"] is None and res["trials"] == []
+    assert res["columns"]["batch_evidence"] == "set by the driver: --batch none"
+    assert res["params"]["batch"] == "none"
+    code, res, _ = run(tmp_path, src, ScriptedClassifier([], "cell_type"), "--batch", "batch", "--n-cells", 600)
+    assert code == 0 and res["columns"]["batch"]["label"] == "batch"
+    assert res["columns"]["batch"]["correction"] == "recommended"
+    assert [t["batch_col"] for t in res["trials"]] == ["batch"]
+    code, res, _ = run(tmp_path, src, ScriptedClassifier([], "cell_type"), "--batch", "no_such_column")
+    assert code == 1 and "no grouping column" in res["reasons"][0]
+
+
 def test_heuristic_classifier_adopts_true_batch(tmp_path):
     src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0)
     code, res, _ = run(tmp_path, src, HeuristicClassifier(), "--n-cells", 600)

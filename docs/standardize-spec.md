@@ -270,6 +270,12 @@ python -m eca_pp.standardize SRC.h5ad -o OUTDIR \
   产出 `OUT/standardize/`、`OUT/identify_columns/`(各自的 result.json 不变,没有汇总文件);IN、OUT 只收
   绝对路径;两步的全部参数(本步 8 个、identify-columns 6 个,名字不冲突)原样透传;standardize 退出码
   非 0 时不跑第二步、以该码退出,`needs_review`(exit 0)继续。只跑一步用子命令。
+- 0.6.2(owner 2026-12-04,本步代码不变,镜像里的依赖变了):stancounts `cc24b86` 也还原**线性缩放**的矩阵
+  (CPM、counts / size factor:不是整数、不是 log1p、没有负值,每个细胞的值都是其最小值的整数倍),
+  `metrics.x_normalization` 多出 `is_linear` 与 `scores.linear`,`base` 可为 `"linear"`(3CA 的
+  Geistlinger2020_ovarian 由此不再被拒);stangene `3a1e998` 不再因 category 型的 `var.feature_types`
+  (CellRanger 列经 anndata 写出)报错(MSK pooled 的 10 个样本)。identify-columns 新增 `--batch COL|none`,
+  `eca-pp run` 同样透传(identify-columns 的参数变为 7 个)。
 
 - v0.1 产出:仅 `result.json`;**v0.2 起产出 `standardized.h5ad` + `result.json`**。
 - v0.2 新增参数:`--species` / `--llm`(F4a)、`--keep-unmapped`(F4)。

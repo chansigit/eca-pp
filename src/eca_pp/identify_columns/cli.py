@@ -208,6 +208,10 @@ def add_options(p) -> None:
     p.add_argument("--no-probe", action="store_true",
                    help="profile + classification only; batch=null with warning")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--batch", default=None, metavar="COL|none",
+                   help="the batch named by the driver: an obs grouping column, probed alone "
+                        "(adopted: correction recommended, otherwise unnecessary), or none "
+                        "(no batch, nothing probed); the model still ranks and picks the cell type")
     p.add_argument("--platform", choices=("auto",) + PLATFORMS, default="auto",
                    help="assay family; auto detects it from split-pool barcode "
                         "columns and technology-like column values")
@@ -936,6 +940,18 @@ def _run(args, res: dict, classifier) -> int:
               "classifier ranked columns that are not probeable; skipped",
               candidates=dropped)
     ranked = ladder(ranked, candidates)
+    # --batch (owner 2026-12-04): the driver names the batch where the probes cannot tell, e.g. Tahoe's
+    # `sample`, which is the drug well. none: no batch and no probe; the sample is still the first rung-1 column.
+    if args.batch == "none":
+        return finish(None, _ct_block(ct, classification, source, candidates),
+                      "set by the driver: --batch none", probed=True)
+    driver = by_label.get(args.batch) if args.batch else None
+    if args.batch and driver is None:
+        raise ValueError(f"--batch {args.batch!r} is no grouping column of obs; "
+                         f"candidates: {sorted(by_label)}")
+    if driver:
+        ranked = [{"column": driver["label"], "class": driver["class"],
+                   "reason": f"set by the driver: --batch {driver['label']}"}]
     if args.no_probe:
         _warn(res, "probe_disabled",
               "probe disabled: batch left null; profile and classification produced")
@@ -966,7 +982,7 @@ def _run(args, res: dict, classifier) -> int:
         timings[f"trial_{len(trials)}"] = round(time.perf_counter() - t1, 3)
         log.info("trial %d: %s -> %s", len(trials), cand["label"], trial["verdict"])
         verdicts.append(f"{cand['label']}: {trial['verdict']}")
-        if trial["verdict"] not in ("adopted", "correction_unnecessary"):
+        if trial["verdict"] not in ("adopted", "correction_unnecessary") and not driver:
             continue
         value, kind = cand["label"], "existing"
         if cand["kind"] != "existing":
@@ -976,7 +992,8 @@ def _run(args, res: dict, classifier) -> int:
         m = trial["metrics"]
         evidence = (f"{b.get('reason', '')}".rstrip(".") + " — probe: " + (
             f"normalized iLISI {m['ilisi_norm_pre']} → {m['ilisi_norm_post']}"
-            if trial["verdict"] == "adopted" else
+            + (", rejected: no correction" if trial["verdict"] == "rejected" else "")
+            if trial["verdict"] != "correction_unnecessary" else
             f"already mixed (normalized pre-iLISI {m['ilisi_norm_pre']}, "
             f"PC regression R2 {m.get('pc_regression_r2')})"))
         batch_block = {"value": value, "kind": kind, "label": cand["label"],
@@ -1012,7 +1029,7 @@ def run(args, *, classifier="auto") -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(levelname)s %(name)s: %(message)s")
     params = {"max_probes": args.max_probes, "n_cells": args.n_cells,
-              "no_probe": args.no_probe, "seed": args.seed,
+              "no_probe": args.no_probe, "batch": args.batch, "seed": args.seed,
               "model": args.model, "platform": args.platform}
     res = new_result("identify_columns", os.path.abspath(args.src), params)
     res["warnings"] = []
