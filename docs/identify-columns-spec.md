@@ -298,6 +298,10 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   Harmony 不收敛仍作为试验观测记录。
 - 等价候选必须分区与缺失位置都一致才可合并;整数值浮点 group ID 也可
   参与分组,常见整数 QC 指标仍被排除。
+- QC 标记列(列名去掉 `_`、`.`、空格后含 doublet、singlet、dblfinder、scrublet、filter、
+  qcpass、passqc、iscell、nonempty)和 QC 数值同类,不进批次候选,也不进复合列
+  (0.6.3,owner 2026-12-04:MSK pooled 样本的 obs 只有这类列,阶梯把 `composite:doublet+filter`
+  探测为批次并采用)。
 - `batch.tsv` 原子发布。重跑时旧 result.json、batch.tsv、candidates/、trial_N/
   移入 `.history/identify_columns-*/`。需保留的 DSH session 日志使用唯一文件名,
   避免覆盖此前轮次;运行记录与正式结果文件的原子发布约定不同。

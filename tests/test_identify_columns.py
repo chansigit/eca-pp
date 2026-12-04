@@ -559,6 +559,21 @@ def test_per_sample_cell_count_metadata_is_never_probeable(tmp_path):
     assert "n_cells" not in [c["label"] for c in res["candidates"]["cell_type"]]
 
 
+def test_qc_flags_are_never_batch_candidates(tmp_path):
+    """MSK pooled samples (2026-12-04): obs held only QC flags; the ladder
+    probed composite:doublet+filter and adopted it as the batch."""
+    n = 600
+    src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0, obs_extra={
+        "doublet": np.array([0, 1, 0] * (n // 3)),
+        "filter": np.array([True, False] * (n // 2)),
+        "pass_filter": np.array(["pass", "fail", "pass"] * (n // 3))})
+    code, res, _ = run(tmp_path, src, None, "--no-probe")
+    labels = [c["label"] for c in res["candidates"]["batch"]]
+    assert not [l for l in labels if "doublet" in l or "filter" in l], labels
+    for name in ("is_cell", "non_empty", "singlet_filtered", "scDblFinder.class", "cell_QCpass"):
+        assert classify_column(_entry(name, {"a": 1, "b": 1})) == "qc_numeric", name
+
+
 def test_organ_role_is_deterministic_from_a_name_and_value_whitelist(tmp_path):
     """issue #3 part 1: organ/tissue is resolved by whitelist alone, no agent
     call -- name match (tissue/organ) and/or content match (known organ

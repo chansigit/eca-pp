@@ -180,6 +180,11 @@ STATE_TOKENS = ("cellcycle", "phase", "cyclestate")
 # owner builds atlases, where aligning one cell type across sexes is the goal,
 # and sex is the fallback when no technical or cell-name batch exists.
 SEX_TOKENS = ("sex", "gender")
+# QC flags (doublet/singlet calls, cell calls, filter passes): a per-cell quality
+# verdict, never a batch, alone or in a composite (owner 2026-12-04: on the MSK
+# pooled samples composite:doublet+filter was adopted as the batch).
+QC_FLAG_TOKENS = ("doublet", "singlet", "dblfinder", "scrublet", "filter",
+                  "qcpass", "passqc", "iscell", "nonempty")
 BATCH_CLASSES = ("technical", "donor", "condition", "sex", "other")
 
 
@@ -244,7 +249,8 @@ def classify_column(entry: dict) -> str:
         return "qc_numeric"
     if (n.startswith(("pctcounts", "percent", "nfeature", "ncount", "ngenes"))
             or n in {"totalcounts", "doubletscore", "scrubletscore", "pctmt", "pcthb",
-                     "ncells", "ncell"}):
+                     "ncells", "ncell"}
+            or any(t in n for t in QC_FLAG_TOKENS)):
         # ncells/ncell: a per-sample cell-count metadata scalar copied onto every
         # cell of that sample (author-supplied summary stats, not a per-cell
         # measurement) -- recurs across the corpus as an 'other'-classified
