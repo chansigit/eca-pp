@@ -24,7 +24,6 @@ google-crc32c==1.8.0
 griffelib==2.3.0
 h11==0.16.0
 h5py==3.16.0
-harmonypy==2.0.0
 httpcore2==2.12.0
 httpx2==2.12.0
 idna==3.19

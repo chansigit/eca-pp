@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pandas as pd
+import pytest
 
 from eca_pp.probe.cli import _stratified_indices, main
 from intdata import make_integration_h5ad
@@ -29,9 +31,24 @@ def test_true_batch_column_shows_effect_and_gain(tmp_path):
     assert not [k for k in m if "clisi" in k]   # 0.5.8: the verdict reads iLISI only
     assert m["ilisi_norm_pre"] < 0.6          # real batch effect separates
     assert m["harmony_converged"] is True
-    assert m["engine"].startswith("brisc ")
+    assert m["engine"].startswith("brisc ") and "eca-harmony " in m["engine"]
+    assert m["threads"] >= 1
     assert m["ilisi_norm_post"] - m["ilisi_norm_pre"] >= 0.1
     assert "umap" not in res
+
+
+def test_lisi_matches_harmonypy():
+    """0.6.4 computes LISI itself (numba + scikit-learn); the values must stay harmonypy 2.0's, which set the
+    verdict thresholds -- also with more coincident cells than the perplexity."""
+    hp = pytest.importorskip("harmonypy")
+    from eca_pp.probe.lisi import lisi
+
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(600, 10)) + np.repeat(np.arange(3), 200)[:, None]
+    X[:40] = X[0]
+    lab = np.repeat(["a", "b"], 300)
+    ref = hp.compute_lisi(X, pd.DataFrame({"l": lab}), ["l"], 30)[:, 0]
+    assert np.abs(lisi(X, lab, 30, 2) - ref).max() < 1e-9
 
 
 def test_shuffled_labels_show_no_effect(tmp_path):

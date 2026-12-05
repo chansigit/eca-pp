@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eca-pp"
-version = "0.6.3"
+version = "0.6.4"
 description = "Standardized single-cell preprocessing for the Ensemble Cell Atlas ecosystem"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
 llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
-# brisc computes the probe's PCA and Harmony (0.5.8). It is always our own build (owner 2026-12-01), from our
+# brisc computes the probe's PCA (0.5.8; its Harmony until 0.6.3). It is always our own build (owner 2026-12-01), from our
 # public fork github.com/chansigit/brisc: source on its branch eca, the wheel published as a release there, so an
 # install depends on no local path. The pin is exact (0.5.9) and carries the commit, a version PyPI cannot hold, so
 # pip takes our wheel or fails:
@@ -29,9 +29,15 @@ llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30
 # unmodified: the first commit with pca(scale=False), which the clipped PCA needs (PyPI's 0.2.6 lacks it).
 # Needs glibc >= 2.39 and CPython 3.12; eca-rsi's images pin the same wheel by hash. A commit on our branch changes
 # the version: publish its wheel as a new release and move this pin with it. Copies on Sherlock: eca/src/brisc and
-# venvs/brisc-eval/wheels. harmonypy stays for compute_lisi only (any 0.0.x / 2.x release).
+# venvs/brisc-eval/wheels. The LISI is our own since 0.6.4 (eca_pp/probe/lisi.py: numba weights, scikit-learn's
+# brute-force neighbours, threadpoolctl to hold them to the job's CPUs), with harmonypy 2.0's values; harmonypy left.
+# eca-harmony computes the probe's Harmony (0.6.4, owner 2026-12-04): our own (github.com/chansigit/eca-harmony),
+# the prebuilt wheel of its release v0.2.1 (commit bc3fccf; manylinux_2_28, CPython 3.10-3.14), installed with
+#   --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.1
+# The image takes the cp312 wheel by its sha256 (container/build-image.sh).
 # scikit-learn and leidenalg left with the cLISI pseudo-labels (0.5.8).
-probe = ["scanpy>=1.10", "brisc==0.2.7.dev6+gf7b9812", "harmonypy>=0.0.9,<3"]
+probe = ["scanpy>=1.10", "brisc==0.2.7.dev6+gf7b9812", "eca-harmony==0.2.1", "numba>=0.57",
+         "scikit-learn>=1.1", "threadpoolctl>=3"]
 agent = ["openai-agents>=0.22,<1", "deepseek-harness-sdk>=0.1.2a3",
          "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
 claude = ["claude-agent-sdk>=0.2.152", "anyio>=4.0"]

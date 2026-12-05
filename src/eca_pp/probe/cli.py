@@ -2,21 +2,20 @@
 (identify-columns spec §5).
 
 A seeded group-preserving subsample → HVG → PCA → Harmony → iLISI.
-PCA and Harmony are computed with brisc. The PCA is scanpy's
+PCA is computed with brisc, Harmony with eca-harmony (our own, which eca-rsi integrates
+with), both on the THREADS CPUs the job was given. The PCA is scanpy's
 ``scale(max_value=10)`` + ``pca``: the clip is folded into the sparse matrix
 first (``_clipped_scaled``), because brisc scales implicitly and cannot clip.
 A non-converging or crashing Harmony run is a
 LEGITIMATE observation (status ok, ``harmony_converged: false``) — it is
 exactly the pathology this tool exists to detect. Heavy dependencies
-(scanpy/brisc/harmonypy) are imported lazily and ship in the ``[probe]`` extra.
+(scanpy/brisc/eca-harmony/numba/scikit-learn) are imported lazily and ship in the ``[probe]`` extra.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import importlib.metadata
-import io
 import logging
 import os
 import sys
@@ -35,9 +34,10 @@ DEFAULT_N_CELLS = 5000
 DEFAULT_N_HVG = 2000
 N_PCS = 30
 SCALE_MAX = 10.0            # sc.pp.scale(max_value=10); the verdict thresholds were set with it
-HARMONY_MAX_ITER = 10       # brisc's default, which eca-rsi's cellgraph.harmony runs
-# Read before brisc is imported: its import widens the affinity mask to every core
-# of the node, and its own default thread count is the node's core count.
+HARMONY_MAX_ITER = 10       # eca-harmony's default, which eca-rsi's cellgraph.harmony runs
+# The CPUs the job was given (Slurm's cpuset = the affinity mask), read before brisc and
+# eca-harmony are imported: their imports widen the mask to every core of the node.
+# brisc's PCA, eca-harmony and the LISI use all of them.
 THREADS = max(1, len(os.sched_getaffinity(0)))
 LISI_PERPLEXITY = 30
 MIN_CELLS = 300
@@ -127,11 +127,10 @@ def _stratified_indices(batch: pd.Series, n_keep: int, seed: int) -> np.ndarray:
 
 
 def _lisi_median(embedding: np.ndarray, labels: pd.Series) -> float:
-    from harmonypy import compute_lisi
+    from eca_pp.probe.lisi import lisi
 
-    meta = pd.DataFrame({"label": labels.to_numpy()})
     perp = min(LISI_PERPLEXITY, max(5, embedding.shape[0] // 4))
-    return float(np.median(compute_lisi(embedding, meta, ["label"], perp)))
+    return float(np.median(lisi(embedding, labels.to_numpy(), perp, THREADS)))
 
 
 def _norm_ilisi(v: float, n: int) -> float:
@@ -212,20 +211,21 @@ def _pca(X, n_comps: int, seed: int) -> np.ndarray:
 def _run_harmony(pcs: np.ndarray, batch: pd.Series, seed: int):
     """(embedding, converged, note) — crash/non-convergence is an observation.
 
-    brisc's Harmony2 at its defaults. It reports convergence only in its verbose
-    trace: "Reached convergence after N iterations", or "Failed to converge"
-    after HARMONY_MAX_ITER."""
+    eca-harmony's Harmony2 at its defaults (converged: the objective changes by less
+    than 0.01, relatively, within HARMONY_MAX_ITER iterations) on THREADS threads.
+    A seed and a thread count give one embedding; another thread count gives a
+    slightly different one."""
     try:
-        s = _brisc(len(batch), obs={"batch": batch.to_numpy().astype(str)},
-                   obsm={"pca": np.ascontiguousarray(pcs, dtype=np.float32)})
-        trace = io.StringIO()
-        with contextlib.redirect_stdout(trace):
-            s = s.harmonize(QC_column=None, batch_column="batch", seed=seed,
-                            max_iterations=HARMONY_MAX_ITER, verbose=True)
-        post = np.ascontiguousarray(s.obsm["harmony"], dtype=np.float32)
+        from eca_harmony import eharmonize
+
+        post, info = eharmonize(np.ascontiguousarray(pcs, dtype=np.float32),
+                                batch.to_numpy().astype(str), seed=seed,
+                                max_iterations=HARMONY_MAX_ITER, num_threads=THREADS,
+                                return_info=True)
+        post = np.ascontiguousarray(post, dtype=np.float32)
         if post.shape != pcs.shape or not np.isfinite(post).all():
             raise ValueError(f"unusable embedding, shape {post.shape}")
-        converged = "Reached convergence" in trace.getvalue()
+        converged = bool(info["converged"])
         note = "" if converged else (f"harmony did not converge in "
                                      f"{HARMONY_MAX_ITER} iterations")
         return post, converged, note
@@ -303,7 +303,9 @@ def _run(args, res: dict, adata=None) -> int:
     if note:
         res["reasons"].append(note)
     m["pc_regression_r2"] = _pc_regression_r2(pre, pre.var(axis=0), batch)
-    m["engine"] = f"brisc {importlib.metadata.version('brisc')}"
+    m["engine"] = (f"brisc {importlib.metadata.version('brisc')} (PCA), "
+                   f"eca-harmony {importlib.metadata.version('eca-harmony')} (Harmony)")
+    m["threads"] = THREADS
     ilisi_pre = _lisi_median(pre, batch)
     m.update({"ilisi_pre": round(ilisi_pre, 3),
               "ilisi_norm_pre": _norm_ilisi(ilisi_pre, n_b),

@@ -103,16 +103,27 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   抽样出的细胞上计算 log1p(normalize_total(counts, 1e4)):每个细胞的归一化只依赖它自己,
   所以先抽样再归一化与先归一化再抽样相同,不必归一化全量矩阵。
 - 流程:抽样 →(X 是 counts 时归一化)→ HVG → PCA → Harmony → 指标。
-  **PCA 与 Harmony 用 brisc 计算**(0.5.8 起)。PCA 仍是 scanpy 的 `scale(max_value=10)` + `pca`:
+  **PCA 用 brisc 计算**(0.5.8 起),**Harmony 用 eca-harmony**(0.6.4 起,owner 2026-12-04;此前是 brisc 的 Harmony)。PCA 仍是 scanpy 的 `scale(max_value=10)` + `pca`:
   每个 HVG 缩放到零均值、单位方差并截断到 ±10,取 30 个主成分。brisc 的 PCA 是隐式缩放、不能截断,
   所以先把截断折进稀疏矩阵(只改非零元素,每列的常数项由中心化消去,不生成稠密矩阵),再让 brisc
   以 `scale=False`(只中心化)做 IRLBA,结果与 scanpy 的截断 PCA 相同。截断不能省:稀疏数据里
   少数细胞表达的基因 z 值远超 10,不截断时 121 条已记录 trial 中 17 条的判定会变。
-  Harmony 为 brisc 的 Harmony2 默认参数。结果与线程数无关。HVG 仍由 scanpy 选取。
+  Harmony 是我们自己的 eca-harmony(`github.com/chansigit/eca-harmony`,eca-rsi 整合用的同一个,其决定 0028)的
+  `eharmonize`,Harmony2 默认参数,seed 取 `--seed`。线程数是作业分到的 CPU 数(进程的 affinity mask,即 Slurm
+  的 cpuset,在导入 brisc 和 eca-harmony 之前读取,它们的导入会把 mask 放宽到整个节点),不压成单线程;PCA 也用
+  同样多的线程。同一 seed、同一线程数结果可重复,线程数不同时略有差别,所以 `metrics.threads` 记下线程数。
+  线程数超过空闲 CPU 时 Harmony 会急剧变慢(实测 3 万细胞:4 线程 0.14 s,被其他进程占满的 16 线程 4.8 s),
+  不要在已被其他进程占用的分配里跑。HVG 仍由 scanpy 选取。
   identify-columns 在进程内调用 probe 时把已读入的数据集直接传给它(0.5.8 起),每个候选不再
   重读一遍 h5ad;命令行单独运行时照旧读文件,两种方式指标相同。
-  `metrics.engine` 记录 brisc 版本。
-- **指标**(经 harmonypy `compute_lisi`,无新增依赖):
+  `metrics.engine` 记录 brisc 和 eca-harmony 的版本。
+  换 eca-harmony 前在 40 条已记录 trial 上对比(30 条是增益离阈值 0.05 最近的,0.043–0.057,另 10 条随机;
+  同一抽样、同一 PCA):判定 0 条改变,增益差中位数 −0.0003,范围 −0.0064 到 +0.0033,两者都收敛。
+- **指标**:LISI 0.6.4 起由 eca-pp 自己算(`probe/lisi.py`):每个细胞除自身外的 90 个(3 × perplexity 30)精确
+  欧氏近邻用 scikit-learn 的 brute-force 搜索(BLAS 矩阵乘法加 OpenMP),权重 exp(−β·d) 用 numba 核逐细胞并行
+  二分求 β(取自 sjbench/lisi.py,github.com/chansigit/scalable-benchmarking @ c2df0b3),两者都用作业分到的线程。
+  数值与此前的 harmonypy 2.0 `compute_lisi` 逐细胞相差 1e-12 以内:40 条已记录 trial 重算的整合前 iLISI 全部
+  相同。3 万细胞 30 维上 1 s,harmonypy 要 180 s。
   - **iLISI**(批次混合度):整合前 / 后,原始值与归一值
     `(iLISI−1)/(n_batches−1)`。整合前 iLISI 已高 → 判定 ②(无需校正);
     整合后的提升量是校正收益的核心信号。
@@ -122,12 +133,17 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
     结果里的 `clisi_*`、`cell_type_*`、`n_cells_clisi`、`pseudo_label_graph` 字段;
     细胞类型列仍照常识别和输出,只是不再传给 probe。
   - `harmony_converged`:**不收敛或运行失败是有效观测结果**(status=ok,
-    如实记录)——它是病态批次的最强信号。0.5.8 起取 brisc 的判据:10 轮内目标函数的
-    相对变化低于 0.01 即收敛(此前为 harmonypy 在 20 轮内报告 Converged)。
+    如实记录)——它是病态批次的最强信号。判据:10 轮内目标函数的相对变化低于 0.01 即收敛
+    (0.5.8 起 brisc 的判据,0.6.4 起读 eca-harmony 返回的 `converged`,判据相同;此前为 harmonypy
+    在 20 轮内报告 Converged)。
   - 画像记录组规模与微组比例;probe 记录批次数、组大小摘要与批次对
     主成分的回归方差(辅助判定 ②)。当前未输出批次×细胞类型混杂度指标。
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
-- 依赖经 extras `[probe]` 安装:scanpy、brisc、harmonypy(仅 `compute_lisi`)。brisc 只用我们自己的构建
+- 依赖经 extras `[probe]` 安装:scanpy、brisc(PCA)、eca-harmony(Harmony)、numba、scikit-learn、threadpoolctl
+  (LISI;0.6.4 起不再用 harmonypy)。
+  eca-harmony 用它的 release `v0.2.1`(提交 bc3fccf)附带的预编译 wheel(manylinux_2_28,CPython 3.10–3.14),
+  `pyproject.toml` 钉 `eca-harmony==0.2.1`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.1`;
+  镜像按 sha256 装 cp312 的 wheel。0.2.1 会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。brisc 只用我们自己的构建
   (所有者 2026-12-01),来自我们公开的 fork `github.com/chansigit/brisc`:源码在分支 `eca`(目前是上游 f7b9812 原样,
   即第一个带 `pca(scale=False)` 的提交;PyPI 的 0.2.6 没有),编好的 wheel 作为该 fork 的 release
   `wheel-0.2.7.dev6-gf7b9812` 发布(CPython 3.12,需要 glibc ≥ 2.39),安装不依赖任何本地路径。0.5.9 起
@@ -285,7 +301,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   `metrics.llm` 中 `calls` 包含失败/超时尝试,
   并分列 `successful_calls` / `failed_calls` / `timeout_calls` /
   `failed_seconds` / `failures`(附账户级账单查询 URL)。
-- 打包:extras `[probe]`(scanpy/brisc/harmonypy)、
+- 打包:extras `[probe]`(scanpy/brisc/eca-harmony/numba/scikit-learn/threadpoolctl)、
   `[agent]`(OpenAI + DSH/MCP)、`[openai]`(仅 OpenAI)、`[llm]`(DSH 兼容 extra)、
   `[claude]`(Claude 后端);核心包不引入模型 SDK。
 - 默认 `HARNESS=openai`、`doubao-seed-2-1-turbo-260628`、reasoning=`medium`(`OPENAI_AGENTS_REASONING_EFFORT` 可调;minimal 曾漏看值计数表中的注释列)。
