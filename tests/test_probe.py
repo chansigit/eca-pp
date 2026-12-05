@@ -39,7 +39,8 @@ def test_true_batch_column_shows_effect_and_gain(tmp_path):
 
 def test_lisi_matches_harmonypy():
     """0.6.4 computes LISI itself (numba + scikit-learn); the values must stay harmonypy 2.0's, which set the
-    verdict thresholds -- also with more coincident cells than the perplexity."""
+    verdict thresholds -- also with more coincident cells (of one label) than the perplexity. Coincident cells of
+    several labels can differ: harmonypy's kd-tree breaks distance ties in its own order (probe/lisi.py)."""
     hp = pytest.importorskip("harmonypy")
     from eca_pp.probe.lisi import lisi
 

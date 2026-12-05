@@ -5,7 +5,13 @@ search of LISI's utils.cpp (tolerance 1e-5, at most 50 updates), LISI = 1 / sum 
 The weights run in a numba kernel taken from sjbench/lisi.py (github.com/chansigit/scalable-benchmarking @ c2df0b3,
 its exponential kernel), one cell per iteration over the given threads; the neighbours come from scikit-learn's
 brute-force search (BLAS products and OpenMP, the same threads). On 30,000 cells x 30 PCs: 1 s, where harmonypy took
-180 s; per-cell values agree with harmonypy's to 1e-12 (0.6.4)."""
+180 s (0.6.4).
+
+Per-cell values equal harmonypy's (to 1e-12) unless cells coincide in the embedding (e.g. cells without counts in
+the HVGs). Then which of the tied cells fill the last of the 90 places follows scikit-learn's order, not the
+traversal of harmonypy's kd-tree, and a cell whose nearest neighbours are more than 30 coincident cells gets uniform
+weights over them where harmonypy returns LISI 0. On 3ca/Young2018_kidney's `patient` trial (78 cells at one point)
+the normalized iLISI is 0.148420 instead of 0.148046; on 40 recorded trials without such ties it is equal."""
 
 from __future__ import annotations
 

@@ -122,8 +122,12 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
 - **指标**:LISI 0.6.4 起由 eca-pp 自己算(`probe/lisi.py`):每个细胞除自身外的 90 个(3 × perplexity 30)精确
   欧氏近邻用 scikit-learn 的 brute-force 搜索(BLAS 矩阵乘法加 OpenMP),权重 exp(−β·d) 用 numba 核逐细胞并行
   二分求 β(取自 sjbench/lisi.py,github.com/chansigit/scalable-benchmarking @ c2df0b3),两者都用作业分到的线程。
-  数值与此前的 harmonypy 2.0 `compute_lisi` 逐细胞相差 1e-12 以内:40 条已记录 trial 重算的整合前 iLISI 全部
-  相同。3 万细胞 30 维上 1 s,harmonypy 要 180 s。
+  没有重合细胞时,数值与此前的 harmonypy 2.0 `compute_lisi` 逐细胞相差 1e-12 以内:40 条已记录 trial 重算的
+  整合前 iLISI 全部相同。细胞在 PC 空间重合时(如在 HVG 上没有计数的细胞)会有小差别:第 90 名近邻落在一群
+  等距的重合细胞中间时,取哪几个按 scikit-learn 的顺序,harmonypy 按它自己 kd-tree 的遍历顺序;最近邻是 30 个
+  以上重合细胞的细胞,我们给均匀权重,harmonypy 记 LISI 为 0。3ca/Young2018_kidney 的 `patient` trial(78 个
+  细胞重合在一点)上归一 iLISI 为 0.148420,harmonypy 为 0.148046,判定不变。3 万细胞 30 维上 1 s,harmonypy
+  要 180 s。
   - **iLISI**(批次混合度):整合前 / 后,原始值与归一值
     `(iLISI−1)/(n_batches−1)`。整合前 iLISI 已高 → 判定 ②(无需校正);
     整合后的提升量是校正收益的核心信号。
