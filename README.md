@@ -134,13 +134,13 @@ an interactive version with search, zoom, and guided views.
 ECA-PP runs on CPUs under Linux with Python 3.12: its integration trials use our build of
 [brisc](https://github.com/chansigit/brisc), made for CPython 3.12 and glibc 2.39 or newer,
 and our [eca-harmony](https://github.com/chansigit/eca-harmony) for Harmony.
-Install release v0.6.5 from GitHub, preferably in a dedicated environment:
+Install release v0.6.6 from GitHub, preferably in a dedicated environment:
 
 ```bash
 pip install \
   "stangene @ https://github.com/chansigit/stangene/archive/3a1e99813ce7ae4b25f045e2185d925ce3cf0b68.tar.gz" \
   "stancounts @ https://github.com/chansigit/stancounts/archive/cc24b86964d3858ee10c0231e0aeb5c547477f5f.tar.gz" \
-  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.5.tar.gz" \
+  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.6.tar.gz" \
   --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812 \
   --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2
 ```
@@ -240,7 +240,13 @@ checks, but does not remove individual cells from an accepted dataset.
 
 `null` means no suitable column was selected. This can be a valid outcome when
 evidence is insufficient. A selected batch with `correction: "unnecessary"`
-means the evidence did not support correcting it. Neither conclusion should be
+means the cells are already mixed across it; for a batch named with `--batch` it can
+also mean the trial could not test it, and the evidence then says `probe: not tested:`.
+A batch named with `--batch` can also
+end with `"ineffective"` (Harmony converged but did not mix the batches) or
+`"not_converged"` (Harmony did not converge, even with 100 iterations, or failed;
+the evidence says which); neither
+supports correcting it. Neither conclusion should be
 confused with an execution error; check the outcome and reasons in `result.json`.
 
 ### Do I need an AI model?

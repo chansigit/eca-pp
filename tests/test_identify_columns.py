@@ -727,6 +727,9 @@ def test_qualifies_reads_ilisi_only():
     assert qualifies(base)
     assert not qualifies({**base, "ilisi_norm_post": 0.14})
     assert not qualifies({**base, "harmony_converged": False})
+    # the gain at 4 decimals (0.6.6): 0.25 - 0.2 is 0.04999... in floating point
+    assert qualifies({**base, "ilisi_norm_pre": 0.2, "ilisi_norm_post": 0.25})
+    assert not qualifies({**base, "ilisi_norm_pre": 0.2, "ilisi_norm_post": 0.2499})
 
 
 
@@ -763,3 +766,56 @@ def test_result_names_the_sample_when_no_batch_qualified(tmp_path):
     _, res, _ = run(tmp_path, src, clf, "--platform", "split-pool", "--n-cells", 600)
     assert res["columns"]["batch"]["value"] == "sample_id"
     assert res["columns"]["sample"] is None and res["sample_unit"]["value"] == "batch"
+
+
+def test_driver_correction_says_why_a_trial_failed():
+    # owner 2026-12-05: a --batch column's rejected trial is not "unnecessary": not_converged when Harmony did
+    # not converge (also not on the retry), ineffective when it converged without the gain.
+    from eca_pp.identify_columns.cli import EXIT_OK, EXIT_REJECTED, _correction
+
+    def trial(verdict, converged, code=EXIT_OK):
+        return {"verdict": verdict, "exit_code": code, "metrics": {"harmony_converged": converged}}
+
+    assert _correction(trial("adopted", True)) == "recommended"
+    assert _correction(trial("correction_unnecessary", True)) == "unnecessary"
+    assert _correction(trial("rejected", True)) == "ineffective"
+    assert _correction(trial("rejected", False)) == "not_converged"
+    assert _correction(trial("rejected", None, EXIT_REJECTED)) == "unnecessary"
+
+
+def test_driver_batch_result_says_why_the_trial_failed(monkeypatch, tmp_path):
+    # the same through result.json: the probe's iterations and reasons reach the trial and the evidence;
+    # a trial the probe could not run stays unnecessary, "not tested" (Codex review 2026-12-05).
+    import eca_harmony
+    src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0)
+    clf = ScriptedClassifier([], "cell_type")
+    for converged, correction, said, cap in ((False, "not_converged", "nor in 100 on the retry", 100),
+                                             (True, "ineffective", "gain below 0.05", 10)):
+        monkeypatch.setattr(eca_harmony, "eharmonize", lambda x, labels, *, max_iterations, **kw:
+                            (x.copy(), {"converged": converged, "iterations": max_iterations}))
+        code, res, _ = run(tmp_path, src, clf, "--batch", "batch", "--n-cells", 600)
+        b = res["columns"]["batch"]
+        assert code == 0 and b["correction"] == correction and said in b["evidence"]
+        assert res["trials"][0]["metrics"]["harmony_max_iterations"] == cap
+    code, res, _ = run(tmp_path, src, clf, "--batch", "batch", "--n-cells", 1)
+    assert code == 0 and res["columns"]["batch"]["correction"] == "unnecessary"
+    assert "— probe: not tested: subsample retained a single batch" in res["columns"]["batch"]["evidence"]
+
+
+def test_driver_condition_keeps_the_rung1_sample(tmp_path):
+    # --batch condition probes the condition alone; the ladder's rung-1 sample_id, nested in it, stays the
+    # per-sample QC unit (Codex review 2026-12-05; before 0.6.6 the unit fell back to the batch).
+    import anndata as ad
+    src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0)
+    A = ad.read_h5ad(src)
+    b = A.obs.pop("batch").astype(str).to_numpy()
+    A.obs["condition"] = np.where(b == "b0", "ctrl", "treat")
+    A.obs["sample_id"] = [f"{v}_{i % 2}" for i, v in enumerate(b)]
+    A.write_h5ad(src)
+    code, res, _ = run(tmp_path, src, ScriptedClassifier([], "cell_type"),
+                       "--batch", "condition", "--platform", "split-pool", "--n-cells", 600)
+    assert code == 0 and res["columns"]["batch"]["label"] == "condition"
+    assert [t["batch_col"] for t in res["trials"]] == ["condition"]
+    assert res["columns"]["sample"]["value"] == "sample_id" and res["sample_unit"]["value"] == "sample"
+    ladder = {s["label"]: s["verdict"] for s in res["ladder"]}
+    assert [s["label"] for s in res["ladder"]].count("condition") == 1 and ladder["sample_id"] == "not probed"

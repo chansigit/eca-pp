@@ -215,7 +215,9 @@ def add_options(p) -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--batch", default=None, metavar="COL|none",
                    help="the batch named by the driver: an obs grouping column, probed alone "
-                        "(adopted: correction recommended, otherwise unnecessary), or none "
+                        "(correction: recommended when adopted, unnecessary when already mixed or not testable, "
+                        "ineffective without the gain, not_converged when Harmony does not converge "
+                        "even in 100 iterations or fails), or none "
                         "(no batch, nothing probed); the model still ranks and picks the cell type")
     p.add_argument("--platform", choices=("auto",) + PLATFORMS, default="auto",
                    help="assay family; auto detects it from split-pool barcode "
@@ -507,7 +509,8 @@ def build_evidence(profile: dict, candidates: dict) -> dict:
 def qualifies(m: dict) -> bool:
     return bool(m.get("harmony_converged")
                 and m.get("ilisi_norm_post") is not None
-                and m["ilisi_norm_post"] - m["ilisi_norm_pre"] >= ILISI_GAIN_MIN)
+                # the metrics carry 4 decimals; 0.25 - 0.2 is 0.04999... in floating point
+                and round(m["ilisi_norm_post"] - m["ilisi_norm_pre"], 4) >= ILISI_GAIN_MIN)
 
 
 def correction_unnecessary(m: dict) -> bool:
@@ -532,6 +535,21 @@ def trial_verdict(m: dict, cls: str | None) -> str:
     if qualifies(m):
         return "adopted"
     return "rejected"
+
+
+def _correction(trial: dict) -> str:
+    """columns.batch.correction of the batch a trial settles. The ladder settles only on adopted
+    (recommended) and correction_unnecessary; a --batch column also on a rejected trial, which
+    says why (owner 2026-12-05): not_converged when Harmony gave no converged embedding, also not
+    on the retry with 100 iterations, or Harmony raised; ineffective when it converged without the
+    iLISI gain (the batches are not mixed, correction does not mix them). A probe that could not
+    test the column (exit 2, e.g. one batch left in the subsample) stays unnecessary, as before;
+    the evidence says which (`not tested: ...`)."""
+    if trial["verdict"] == "adopted":
+        return "recommended"
+    if trial["verdict"] == "rejected" and trial["exit_code"] == EXIT_OK:
+        return "ineffective" if trial["metrics"].get("harmony_converged") else "not_converged"
+    return "unnecessary"
 
 
 # ------------------------------------------------------------------- flow
@@ -653,7 +671,8 @@ def _run_trial(args, adata, cand: dict, n_cells: int, trial_no: int,
     return {"batch_col": cand["label"], "spec": spec, "exit_code": code,
             "metrics": {k: m.get(k) for k in
                         ("ilisi_pre", "ilisi_post", "ilisi_norm_pre",
-                         "ilisi_norm_post", "harmony_converged", "n_batches",
+                         "ilisi_norm_post", "harmony_converged", "harmony_iterations",
+                         "harmony_max_iterations", "n_batches",
                          "n_batches_sampled", "pc_regression_r2", "timings")},
             "verdict": verdict, "class": cls,
             "probe_reasons": pr.get("reasons") or [],
@@ -955,9 +974,10 @@ def _run(args, res: dict, classifier) -> int:
     if args.batch and driver is None:
         raise ValueError(f"--batch {args.batch!r} is no grouping column of obs; "
                          f"candidates: {sorted(by_label)}")
-    if driver:
+    if driver:  # probed alone (the loop below settles on it); the rest stays in the ladder for the sample
         ranked = [{"column": driver["label"], "class": driver["class"],
-                   "reason": f"set by the driver: --batch {driver['label']}"}]
+                   "reason": f"set by the driver: --batch {driver['label']}"}] + [
+            b for b in ranked if b["column"] != driver["label"]]
     if args.no_probe:
         _warn(res, "probe_disabled",
               "probe disabled: batch left null; profile and classification produced")
@@ -996,16 +1016,21 @@ def _run(args, res: dict, classifier) -> int:
             copyfile_atomic(trial["spec"], value)
             kind = "derived"
         m = trial["metrics"]
-        evidence = (f"{b.get('reason', '')}".rstrip(".") + " — probe: " + (
-            f"normalized iLISI {m['ilisi_norm_pre']} → {m['ilisi_norm_post']}"
-            + (", rejected: no correction" if trial["verdict"] == "rejected" else "")
-            if trial["verdict"] != "correction_unnecessary" else
-            f"already mixed (normalized pre-iLISI {m['ilisi_norm_pre']}, "
-            f"PC regression R2 {m.get('pc_regression_r2')})"))
+        correction = _correction(trial)
+        reasons = "; ".join(map(str, trial["probe_reasons"]))
+        if trial["verdict"] == "correction_unnecessary":
+            said = (f"already mixed (normalized pre-iLISI {m['ilisi_norm_pre']}, "
+                    f"PC regression R2 {m.get('pc_regression_r2')})")
+        elif trial["exit_code"] != EXIT_OK:
+            said = "not tested: " + (reasons or "no reason recorded")
+        else:
+            said = f"normalized iLISI {m['ilisi_norm_pre']} → {m['ilisi_norm_post']}" + {
+                "ineffective": f", rejected: gain below {ILISI_GAIN_MIN}",
+                "not_converged": f", rejected: {reasons}"}.get(correction, "")
+        evidence = f"{b.get('reason', '')}".rstrip(".") + " — probe: " + said
         batch_block = {"value": value, "kind": kind, "label": cand["label"],
                        "rung": cand["rung"],
-                       "correction": ("recommended" if trial["verdict"] == "adopted"
-                                      else "unnecessary"),
+                       "correction": correction,
                        "confidence": 0.9, "evidence": evidence}
         if trial["class"] in ("condition", "other"):
             _warn(res, "biological_batch_fallback",
