@@ -158,15 +158,13 @@ A.uns["eca_pp_standardize"]       # {step_version, species, counts_source, ...}
 eca-harmony 的 wheel 要 glibc ≥ 2.28)。在本 repo 的 checkout 里:
 
 ```bash
-pip install "stangene @ https://github.com/chansigit/stangene/archive/3a1e99813ce7ae4b25f045e2185d925ce3cf0b68.tar.gz" \
-            "stancounts @ https://github.com/chansigit/stancounts/archive/cc24b86964d3858ee10c0231e0aeb5c547477f5f.tar.gz" \
-            ".[probe,openai]" \
+pip install ".[probe,openai]" \
             --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812 \
             --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2
 ```
 
-两个 `--find-links` 是我们 brisc 和 eca-harmony 构建的所在,不加则装不上;stangene、stancounts 取镜像所用的
-提交(PyPI 上没有这两个版本:stangene 0.6 未上 PyPI,PyPI 的 stancounts 0.3.0 早于线性缩放矩阵的还原),所以从 GitHub 取。
+两个 `--find-links` 是我们 brisc 和 eca-harmony 构建的所在,不加则装不上;stangene、stancounts 从 PyPI 装
+(0.6.8 起:stangene 0.6.0,stancounts ≥ 0.3.1,即镜像所用的提交 8f2411b、a141b05)。
 
 Sherlock 上的 `eca-pp` 命令跑的是发布镜像 `eca/images/eca-pp-<版本>.sif`(`container/build-image.sh`
 构建);`bash scripts/test-in-container.sh` 在 python:3.12-slim 里从源码装一遍并跑测试。

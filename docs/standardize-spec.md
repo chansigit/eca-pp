@@ -276,6 +276,12 @@ python -m eca_pp.standardize SRC.h5ad -o OUTDIR \
   Geistlinger2020_ovarian 由此不再被拒);stangene `3a1e998` 不再因 category 型的 `var.feature_types`
   (CellRanger 列经 anndata 写出)报错(MSK pooled 的 10 个样本)。identify-columns 新增 `--batch COL|none`,
   `eca-pp run` 同样透传(identify-columns 的参数变为 7 个)。
+- 0.6.8(owner 2026-12-05,本步代码不变,依赖变了):stancounts 0.3.1(`a141b05`,PyPI)。线性缩放而数值不大的矩阵
+  (normalize_total 到 1e4、不取 log,最大值几百)以前被当成 log1p:expm1 的结果大到比值看起来都是整数,某个 log 底数
+  得分过 0.7 就优先,还原溢出 int32,静默给出约 2e9 的计数。现在线性得分 > 0.95 且高于所有 log 底数时按线性还原
+  (相等仍按 log1p);还原值放不进 int32 或非有限时 `reverse_log1p` 抛 OverflowError,`get_counts` 换下一个候选。
+  已记录的 1250 个 standardize 决定无一改变(60 个带线性得分,都不翻转;其余 log1p 决定的得分都 ≥ 0.99)。
+  stangene 0.6.0(`8f2411b`,PyPI,代码同 `3a1e998`)。依赖改为 `stancounts>=0.3.1`;安装不再从 GitHub 取这两个包。
 
 - v0.1 产出:仅 `result.json`;**v0.2 起产出 `standardized.h5ad` + `result.json`**。
 - v0.2 新增参数:`--species` / `--llm`(F4a)、`--keep-unmapped`(F4)。
