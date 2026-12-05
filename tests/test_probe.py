@@ -187,61 +187,40 @@ def test_probe_excludes_missing_batch_labels(tmp_path):
     assert res["metrics"]["sampling"] == "stratified_min_per_batch"
 
 
-def test_harmony_retries_with_100_iterations(monkeypatch):
-    # owner 2026-12-05: a run that does not converge in 10 iterations runs once more with 100; the metrics
-    # name the iterations and the cap of the last run.
+def test_harmony_runs_at_most_100_iterations(monkeypatch):
+    # owner 2026-12-05 (0.6.7): one run, capped at 100 (eca-harmony stops when it converges); the metrics
+    # name the iterations and the cap, also when the embedding is unusable or Harmony raises.
     import eca_harmony
 
     from eca_pp.probe import cli as P
 
     caps = []
 
-    def converges_at_14(x, labels, *, max_iterations, **kw):
-        caps.append(max_iterations)
-        return x.copy(), {"converged": max_iterations >= 14, "iterations": min(max_iterations, 14)}
+    def converges_at(n, post=lambda x: x.copy()):
+        def f(x, labels, *, max_iterations, **kw):
+            caps.append(max_iterations)
+            return post(x), {"converged": max_iterations >= n, "iterations": min(max_iterations, n)}
+        return f
 
     pcs = np.random.default_rng(0).normal(size=(40, 5)).astype(np.float32)
     batch = pd.Series(["a", "b"] * 20)
-    monkeypatch.setattr(eca_harmony, "eharmonize", converges_at_14)
-    _, converged, note, it = P._run_harmony(pcs, batch, 0)
-    assert caps == [10, 100] and converged and note == ""
-    assert it == {"harmony_iterations": 14, "harmony_max_iterations": 100}
-    caps.clear()
-    monkeypatch.setattr(eca_harmony, "eharmonize",
-                        lambda x, labels, *, max_iterations, **kw: (x.copy(), {"converged": False,
-                                                                              "iterations": max_iterations}))
-    _, converged, note, it = P._run_harmony(pcs, batch, 0)
-    assert not converged and "nor in 100 on the retry" in note and it["harmony_max_iterations"] == 100
-    # a first run that converges is the only one; the retry's embedding is the one returned
-    caps.clear()
-
-    def converges_at(n):
-        def f(x, labels, *, max_iterations, **kw):
-            caps.append(max_iterations)
-            return x + max_iterations, {"converged": max_iterations >= n, "iterations": min(max_iterations, n)}
-        return f
-
-    monkeypatch.setattr(eca_harmony, "eharmonize", converges_at(4))
-    post, converged, _, it = P._run_harmony(pcs, batch, 0)
-    assert caps == [10] and converged and it == {"harmony_iterations": 4, "harmony_max_iterations": 10}
     monkeypatch.setattr(eca_harmony, "eharmonize", converges_at(14))
-    post, *_ = P._run_harmony(pcs, batch, 0)
-    assert np.allclose(post, pcs + 100)
-    # an unusable embedding is a failed run that keeps its iterations
-    monkeypatch.setattr(eca_harmony, "eharmonize",
-                        lambda x, labels, *, max_iterations, **kw: (x * np.inf, {"converged": True,
-                                                                                "iterations": 4}))
+    _, converged, note, it = P._run_harmony(pcs, batch, 0)
+    assert caps == [100] and converged and note == ""
+    assert it == {"harmony_iterations": 14, "harmony_max_iterations": 100}
+    monkeypatch.setattr(eca_harmony, "eharmonize", converges_at(10_000))
+    _, converged, note, it = P._run_harmony(pcs, batch, 0)
+    assert not converged and note == "harmony did not converge in 100 iterations"
+    assert it == {"harmony_iterations": 100, "harmony_max_iterations": 100}
+    monkeypatch.setattr(eca_harmony, "eharmonize", converges_at(4, lambda x: x * np.inf))
     post, converged, note, it = P._run_harmony(pcs, batch, 0)
     assert post is None and not converged and "unusable embedding" in note
-    assert it == {"harmony_iterations": 4, "harmony_max_iterations": 10}
-    # a retry that raises: its cap, no iterations
+    assert it == {"harmony_iterations": 4, "harmony_max_iterations": 100}
 
-    def raises_on_retry(x, labels, *, max_iterations, **kw):
-        if max_iterations == 100:
-            raise RuntimeError("boom")
-        return x.copy(), {"converged": False, "iterations": 10}
+    def raises(x, labels, **kw):
+        raise RuntimeError("boom")
 
-    monkeypatch.setattr(eca_harmony, "eharmonize", raises_on_retry)
+    monkeypatch.setattr(eca_harmony, "eharmonize", raises)
     post, converged, note, it = P._run_harmony(pcs, batch, 0)
     assert post is None and not converged and note == "harmony raised RuntimeError: boom"
     assert it == {"harmony_iterations": None, "harmony_max_iterations": 100}

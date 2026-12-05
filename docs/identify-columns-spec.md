@@ -137,15 +137,16 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
     结果里的 `clisi_*`、`cell_type_*`、`n_cells_clisi`、`pseudo_label_graph` 字段;
     细胞类型列仍照常识别和输出,只是不再传给 probe。
   - `harmony_converged`:**不收敛或运行失败是有效观测结果**(status=ok,
-    如实记录)——它是病态批次的最强信号。判据:10 轮内目标函数的相对变化低于 0.01 即收敛
+    如实记录)——它是病态批次的最强信号。判据:100 轮内目标函数的相对变化低于 0.01 即收敛
     (0.5.8 起 brisc 的判据,0.6.4 起读 eca-harmony 返回的 `converged`,判据相同;此前为 harmonypy
-    在 20 轮内报告 Converged)。0.6.6 起(owner 2026-12-05)10 轮未收敛时用 100 轮上限再跑一次(同一 seed,前 10 轮
-    相同),仍不收敛才记为不收敛;`harmony_iterations`、`harmony_max_iterations` 记最后一次的实际轮数和上限。
-    起因是 baietal 的 SCP259、SCP1884:`SampleID` 分别在第 11、14 轮收敛,增益约 0.12,却因 10 轮上限被拒,
-    阶梯退到条件列 `Patient` 或细胞名前缀。默认上限不提高,也和 eca-rsi 整合时的默认一致;eca-rsi 那边
-    同样改为不收敛时以 100 轮重跑,已转告,**待 eca-rsi 实现**:在那之前,probe 靠重试才收敛而推荐的批次,
-    eca-rsi 整合时仍只跑 10 轮。Harmony 抛异常或输出非有限值时 `harmony_converged`=false,
-    `harmony_iterations` 为 null(抛异常)或已跑的轮数。
+    在 20 轮内报告 Converged)。上限 0.6.6 前是 10 轮;起因是 baietal 的 SCP259、SCP1884:`SampleID` 分别在
+    第 11、14 轮收敛,增益约 0.12,却因 10 轮上限被拒,阶梯退到条件列 `Patient` 或细胞名前缀。0.6.6(owner
+    2026-12-05)10 轮未收敛时以 100 轮上限重跑一次;0.6.7(owner 同日)直接以 100 轮为上限跑一次:eca-harmony
+    一收敛就停,上限只结束不收敛的运行(`brisc_kernel.pyx` 里 max_iterations 只进循环上限和 cold_start),所以
+    10 轮内收敛的结果与上限 10 逐位相同,两种做法的嵌入和判定一样,只省掉白跑的 10 轮。eca-rsi 同样改为上限 100
+    (`cellgraph.HARMONY_MAX_ITERATIONS`,dev 5edd259,待其发布)。`harmony_iterations` 记实际轮数,
+    `harmony_max_iterations` 记上限(0.6.6 为 10 或重跑时的 100,0.6.7 起恒为 100)。Harmony 抛异常或输出
+    非有限值时 `harmony_converged`=false,`harmony_iterations` 为 null(抛异常)或已跑的轮数。
   - 画像记录组规模与微组比例;probe 记录批次数、组大小摘要与批次对
     主成分的回归方差(辅助判定 ②)。当前未输出批次×细胞类型混杂度指标。
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
@@ -214,7 +215,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   `none`:batch=null,不做试验,`batch_evidence` 记 `set by the driver: --batch none`;sample 仍取阶梯里
   第一个 rung-1 列(`sample_unit` = sample)。`COL`:须是 obs 的分组候选(平台排除的列如 split-pool 的
   `sublibrary` 也可以),只试这一列;batch 就是它。correction:adopted 为 recommended,correction_unnecessary
-  (整合前已混合)为 unnecessary;rejected 时 0.6.6 起(owner 2026-12-05)分两种:Harmony 连 100 轮重试也不收敛为
+  (整合前已混合)为 unnecessary;rejected 时 0.6.6 起(owner 2026-12-05)分两种:Harmony 100 轮内不收敛为
   `not_converged`,收敛但增益不足 0.05(批次没混开,校正也混不开)为 `ineffective`,此前两者都记 unnecessary,
   与"本来就混得好"混在一起;Harmony 抛异常也记 not_converged。probe 无法试验(exit 2,如抽样后只剩一个批次)
   仍为 unnecessary,evidence 的 probe 部分为 `not tested: <probe 的原因>`;not_converged 的 evidence 同样写 probe 的原因。
@@ -280,7 +281,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
                 "metrics": { "ilisi_pre": 0.0, "ilisi_post": 0.0,
                              "ilisi_norm_pre": 0.0, "ilisi_norm_post": 0.0,
                              "harmony_converged": true,
-                             "harmony_iterations": 0, "harmony_max_iterations": 10,  // 0.6.6
+                             "harmony_iterations": 0, "harmony_max_iterations": 100,  // 0.6.6
                              "n_batches": 0, "pc_regression_r2": 0.0,
                              "timings": { "load": 0.0, "hvg_pca": 0.0, "harmony": 0.0,
                                           "lisi": 0.0, "total": 0.0 } },

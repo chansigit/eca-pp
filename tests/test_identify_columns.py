@@ -770,7 +770,7 @@ def test_result_names_the_sample_when_no_batch_qualified(tmp_path):
 
 def test_driver_correction_says_why_a_trial_failed():
     # owner 2026-12-05: a --batch column's rejected trial is not "unnecessary": not_converged when Harmony did
-    # not converge (also not on the retry), ineffective when it converged without the gain.
+    # not converge (in 100 iterations, 0.6.7), ineffective when it converged without the gain.
     from eca_pp.identify_columns.cli import EXIT_OK, EXIT_REJECTED, _correction
 
     def trial(verdict, converged, code=EXIT_OK):
@@ -789,14 +789,14 @@ def test_driver_batch_result_says_why_the_trial_failed(monkeypatch, tmp_path):
     import eca_harmony
     src = make_integration_h5ad(tmp_path / "s.h5ad", effect=4.0)
     clf = ScriptedClassifier([], "cell_type")
-    for converged, correction, said, cap in ((False, "not_converged", "nor in 100 on the retry", 100),
-                                             (True, "ineffective", "gain below 0.05", 10)):
+    for converged, correction, said in ((False, "not_converged", "did not converge in 100 iterations"),
+                                        (True, "ineffective", "gain below 0.05")):
         monkeypatch.setattr(eca_harmony, "eharmonize", lambda x, labels, *, max_iterations, **kw:
                             (x.copy(), {"converged": converged, "iterations": max_iterations}))
         code, res, _ = run(tmp_path, src, clf, "--batch", "batch", "--n-cells", 600)
         b = res["columns"]["batch"]
         assert code == 0 and b["correction"] == correction and said in b["evidence"]
-        assert res["trials"][0]["metrics"]["harmony_max_iterations"] == cap
+        assert res["trials"][0]["metrics"]["harmony_max_iterations"] == 100
     code, res, _ = run(tmp_path, src, clf, "--batch", "batch", "--n-cells", 1)
     assert code == 0 and res["columns"]["batch"]["correction"] == "unnecessary"
     assert "— probe: not tested: subsample retained a single batch" in res["columns"]["batch"]["evidence"]

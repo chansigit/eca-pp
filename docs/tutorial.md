@@ -255,7 +255,7 @@ fallback 情形仍会回到 agent 复核。下游消费:
 `--batch-col channel`;`correction=unnecessary` 时 integration 应跳过校正。
 
 **已知批次时直接指定**(0.6.2 起):`--batch COL` 只对这一列做整合试验(采纳则 correction=recommended;
-整合前已混合(或 probe 无法试验)为 unnecessary;0.6.6 起,增益不足为 ineffective,Harmony 100 轮也不收敛或运行失败为 not_converged,原因见 evidence),`--batch none` 记为没有批次、不做试验;两种情况下模型仍照常选细胞类型列。
+整合前已混合(或 probe 无法试验)为 unnecessary;0.6.6 起,增益不足为 ineffective,Harmony 100 轮内不收敛或运行失败为 not_converged,原因见 evidence),`--batch none` 记为没有批次、不做试验;两种情况下模型仍照常选细胞类型列。
 QC 标记列(doublet、singlet、is_cell、pass_filter 之类)不会成为批次候选(0.6.3 起)。
 
 **费用可见**:分类调用的 token 用量与费用记录在

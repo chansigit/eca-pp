@@ -34,8 +34,7 @@ DEFAULT_N_CELLS = 5000
 DEFAULT_N_HVG = 2000
 N_PCS = 30
 SCALE_MAX = 10.0            # sc.pp.scale(max_value=10); the verdict thresholds were set with it
-HARMONY_MAX_ITER = 10       # eca-harmony's default, which eca-rsi's cellgraph.harmony runs
-HARMONY_RETRY_MAX_ITER = 100  # one more run when the first does not converge (owner 2026-12-05)
+HARMONY_MAX_ITER = 100      # as eca-rsi's cellgraph.HARMONY_MAX_ITERATIONS (owner 2026-12-05, 0.6.7)
 # The CPUs the job was given (Slurm's cpuset = the affinity mask), read before brisc and
 # eca-harmony are imported (eca-harmony before 0.2.2 widened the mask to every core of the node).
 # brisc's PCA, eca-harmony and the LISI use all of them.
@@ -212,33 +211,28 @@ def _pca(X, n_comps: int, seed: int) -> np.ndarray:
 def _run_harmony(pcs: np.ndarray, batch: pd.Series, seed: int):
     """(embedding, converged, note, iterations) — crash/non-convergence is an observation.
 
-    eca-harmony's Harmony2 at its defaults (converged: the objective changes by less
-    than 0.01, relatively, within HARMONY_MAX_ITER iterations) on THREADS threads. A run
-    that does not converge is repeated once with HARMONY_RETRY_MAX_ITER iterations (owner
-    2026-12-05; baietal SCP259 and SCP1884 converge in 11 and 14); the same seed repeats
-    the first run's iterations. `iterations` holds harmony_iterations and
-    harmony_max_iterations of the last run, kept when the embedding is unusable
-    (harmony_iterations null when that run raised).
+    eca-harmony's Harmony2 (converged: the objective changes by less than 0.01, relatively)
+    on THREADS threads, for at most HARMONY_MAX_ITER iterations. eca-harmony stops when it
+    converges, so the cap changes no run that converges within it: 0.6.6 ran 10 and, when
+    those did not converge, 100 from the start, the same embeddings (owner 2026-12-05;
+    baietal SCP259 and SCP1884 converge in 11 and 14). `iterations` holds harmony_iterations
+    (null when Harmony raised) and harmony_max_iterations.
     A seed and a thread count give one embedding; another thread count gives a
     slightly different one."""
-    iterations = {}
+    iterations = {"harmony_iterations": None, "harmony_max_iterations": HARMONY_MAX_ITER}
     try:
         from eca_harmony import eharmonize
 
-        x, labels = np.ascontiguousarray(pcs, dtype=np.float32), batch.to_numpy().astype(str)
-        for cap in (HARMONY_MAX_ITER, HARMONY_RETRY_MAX_ITER):
-            iterations = {"harmony_iterations": None, "harmony_max_iterations": cap}
-            post, info = eharmonize(x, labels, seed=seed, max_iterations=cap,
-                                    num_threads=THREADS, return_info=True)
-            iterations["harmony_iterations"] = int(info["iterations"])
-            if info["converged"]:
-                break
+        post, info = eharmonize(np.ascontiguousarray(pcs, dtype=np.float32),
+                                batch.to_numpy().astype(str), seed=seed,
+                                max_iterations=HARMONY_MAX_ITER, num_threads=THREADS,
+                                return_info=True)
+        iterations["harmony_iterations"] = int(info["iterations"])
         post = np.ascontiguousarray(post, dtype=np.float32)
         if post.shape != pcs.shape or not np.isfinite(post).all():
             raise ValueError(f"unusable embedding, shape {post.shape}")
         converged = bool(info["converged"])
-        note = "" if converged else (f"harmony did not converge in {HARMONY_MAX_ITER} "
-                                     f"iterations, nor in {cap} on the retry")
+        note = "" if converged else f"harmony did not converge in {HARMONY_MAX_ITER} iterations"
         return post, converged, note, iterations
     except Exception as exc:  # noqa: BLE001 - the crash IS the signal
         return None, False, f"harmony raised {type(exc).__name__}: {exc}", iterations

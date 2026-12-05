@@ -217,7 +217,7 @@ def add_options(p) -> None:
                    help="the batch named by the driver: an obs grouping column, probed alone "
                         "(correction: recommended when adopted, unnecessary when already mixed or not testable, "
                         "ineffective without the gain, not_converged when Harmony does not converge "
-                        "even in 100 iterations or fails), or none "
+                        "in 100 iterations or fails), or none "
                         "(no batch, nothing probed); the model still ranks and picks the cell type")
     p.add_argument("--platform", choices=("auto",) + PLATFORMS, default="auto",
                    help="assay family; auto detects it from split-pool barcode "
@@ -540,8 +540,8 @@ def trial_verdict(m: dict, cls: str | None) -> str:
 def _correction(trial: dict) -> str:
     """columns.batch.correction of the batch a trial settles. The ladder settles only on adopted
     (recommended) and correction_unnecessary; a --batch column also on a rejected trial, which
-    says why (owner 2026-12-05): not_converged when Harmony gave no converged embedding, also not
-    on the retry with 100 iterations, or Harmony raised; ineffective when it converged without the
+    says why (owner 2026-12-05): not_converged when Harmony gave no converged embedding in 100
+    iterations, or raised; ineffective when it converged without the
     iLISI gain (the batches are not mixed, correction does not mix them). A probe that could not
     test the column (exit 2, e.g. one batch left in the subsample) stays unnecessary, as before;
     the evidence says which (`not tested: ...`)."""
