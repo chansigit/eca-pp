@@ -110,7 +110,7 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   少数细胞表达的基因 z 值远超 10,不截断时 121 条已记录 trial 中 17 条的判定会变。
   Harmony 是我们自己的 eca-harmony(`github.com/chansigit/eca-harmony`,eca-rsi 整合用的同一个,其决定 0028)的
   `eharmonize`,Harmony2 默认参数,seed 取 `--seed`。线程数是作业分到的 CPU 数(进程的 affinity mask,即 Slurm
-  的 cpuset,在导入 brisc 和 eca-harmony 之前读取,它们的导入会把 mask 放宽到整个节点),不压成单线程;PCA 也用
+  的 cpuset,在导入 brisc 和 eca-harmony 之前读取;0.2.2 以前 eca-harmony 的导入会把 mask 放宽到整个节点),不压成单线程;PCA 也用
   同样多的线程。同一 seed、同一线程数结果可重复,线程数不同时略有差别,所以 `metrics.threads` 记下线程数。
   线程数超过空闲 CPU 时 Harmony 会急剧变慢(实测 3 万细胞:4 线程 0.14 s,被其他进程占满的 16 线程 4.8 s),
   不要在已被其他进程占用的分配里跑。HVG 仍由 scanpy 选取。
@@ -145,9 +145,10 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
 - 依赖经 extras `[probe]` 安装:scanpy、brisc(PCA)、eca-harmony(Harmony)、numba、scikit-learn、threadpoolctl
   (LISI;0.6.4 起不再用 harmonypy)。
-  eca-harmony 用它的 release `v0.2.1`(提交 bc3fccf)附带的预编译 wheel(manylinux_2_28,CPython 3.10–3.14),
-  `pyproject.toml` 钉 `eca-harmony==0.2.1`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.1`;
-  镜像按 sha256 装 cp312 的 wheel。0.2.1 会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。brisc 只用我们自己的构建
+  eca-harmony 用它的 release `v0.2.2`(提交 f0bea30,0.6.5 起;0.6.4 用 v0.2.1)附带的预编译 wheel(manylinux_2_28,
+  CPython 3.10–3.14),`pyproject.toml` 钉 `eca-harmony==0.2.2`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2`;
+  镜像按 sha256 装 cp312 的 wheel。0.2.1 起会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。0.2.2 只修 bug
+  (参数检查、float16 溢出、零范数质心等),合法输入的 CPU 结果与 0.2.1 逐位相同。brisc 只用我们自己的构建
   (所有者 2026-12-01),来自我们公开的 fork `github.com/chansigit/brisc`:源码在分支 `eca`(目前是上游 f7b9812 原样,
   即第一个带 `pca(scale=False)` 的提交;PyPI 的 0.2.6 没有),编好的 wheel 作为该 fork 的 release
   `wheel-0.2.7.dev6-gf7b9812` 发布(CPython 3.12,需要 glibc ≥ 2.39),安装不依赖任何本地路径。0.5.9 起

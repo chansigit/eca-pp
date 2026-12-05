@@ -36,7 +36,7 @@ N_PCS = 30
 SCALE_MAX = 10.0            # sc.pp.scale(max_value=10); the verdict thresholds were set with it
 HARMONY_MAX_ITER = 10       # eca-harmony's default, which eca-rsi's cellgraph.harmony runs
 # The CPUs the job was given (Slurm's cpuset = the affinity mask), read before brisc and
-# eca-harmony are imported: their imports widen the mask to every core of the node.
+# eca-harmony are imported (eca-harmony before 0.2.2 widened the mask to every core of the node).
 # brisc's PCA, eca-harmony and the LISI use all of them.
 THREADS = max(1, len(os.sched_getaffinity(0)))
 LISI_PERPLEXITY = 30
