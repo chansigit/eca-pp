@@ -5,7 +5,7 @@
 下文数值和耗时保留为当时的运行记录,不是当前版本的速度保证;
 命令与配置说明已按当前实现更新。
 
-## 0. 一行跑完(0.6.1)
+## 0. 一行跑完(0.6.1 起)
 
 ```bash
 eca-pp run /abs/IN.h5ad -o /abs/OUT [--species mm] [两步各自的参数]
@@ -154,16 +154,19 @@ A.uns["eca_pp_standardize"]       # {step_version, species, counts_source, ...}
 
 ## 7. 别的机器 / 容器
 
-代码零集群依赖:任意 Linux 机器,Python 3.12(brisc 的 wheel 要 CPython 3.12、glibc ≥ 2.39)。
-在本 repo 的 checkout 里:
+代码零集群依赖:任意 Linux 机器,Python 3.12(brisc 的 wheel 要 CPython 3.12、glibc ≥ 2.39;
+eca-harmony 的 wheel 要 glibc ≥ 2.28)。在本 repo 的 checkout 里:
 
 ```bash
-pip install "stangene @ https://github.com/chansigit/stangene/archive/df3344821f822f51d0847e697c5a086975d24695.tar.gz" \
+pip install "stangene @ https://github.com/chansigit/stangene/archive/3a1e99813ce7ae4b25f045e2185d925ce3cf0b68.tar.gz" \
+            "stancounts @ https://github.com/chansigit/stancounts/archive/cc24b86964d3858ee10c0231e0aeb5c547477f5f.tar.gz" \
             ".[probe,openai]" \
-            --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812
+            --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812 \
+            --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2
 ```
 
-`--find-links` 是我们 brisc 构建的所在,不加则装不上;stangene 0.6 不在 PyPI 上,所以从 GitHub 取。
+两个 `--find-links` 是我们 brisc 和 eca-harmony 构建的所在,不加则装不上;stangene、stancounts 取镜像所用的
+提交(PyPI 上没有这两个版本:stangene 0.6 未上 PyPI,PyPI 的 stancounts 0.3.0 早于线性缩放矩阵的还原),所以从 GitHub 取。
 
 Sherlock 上的 `eca-pp` 命令跑的是发布镜像 `eca/images/eca-pp-<版本>.sif`(`container/build-image.sh`
 构建);`bash scripts/test-in-container.sh` 在 python:3.12-slim 里从源码装一遍并跑测试。
@@ -250,6 +253,10 @@ columns.cell_type = cell_ontology_class
 `trials`(指标)。指标明显通过时由本地快速通道直接结束;临界、缺失或
 fallback 情形仍会回到 agent 复核。下游消费:
 `--batch-col channel`;`correction=unnecessary` 时 integration 应跳过校正。
+
+**已知批次时直接指定**(0.6.2 起):`--batch COL` 只对这一列做整合试验(采纳则 correction=recommended,
+否则 unnecessary),`--batch none` 记为没有批次、不做试验;两种情况下模型仍照常选细胞类型列。
+QC 标记列(doublet、singlet、is_cell、pass_filter 之类)不会成为批次候选(0.6.3 起)。
 
 **费用可见**:分类调用的 token 用量与费用记录在
 `classification.usage`,汇总在 `metrics.llm`。`calls` 也包含失败和超时尝试;
