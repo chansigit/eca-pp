@@ -138,7 +138,7 @@ def test_in_memory_dataset_gives_the_file_result(tmp_path):
     assert main([*argv, "-o", str(tmp_path / "file")]) == 0
     assert main([*argv, "-o", str(tmp_path / "mem")], adata=a) == 0
     file, mem = (json.loads((tmp_path / d / "result.json").read_text())["metrics"] for d in ("file", "mem"))
-    assert file.pop("timings")["load"] > mem.pop("timings")["load"]
+    file.pop("timings"), mem.pop("timings")  # no timing check: 0.1 s apart, it flipped under node load
     assert file == mem
     assert a.shape == shape and a.obs.equals(obs)      # the caller's dataset is untouched
 
