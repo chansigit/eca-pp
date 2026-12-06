@@ -159,7 +159,7 @@ eca-harmony 的 wheel 要 glibc ≥ 2.28)。在本 repo 的 checkout 里:
 
 ```bash
 pip install ".[probe,openai]" \
-            --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.1 \
+            --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.2 \
             --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4
 ```
 

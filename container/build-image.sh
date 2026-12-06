@@ -21,8 +21,8 @@ SRC=${SRC:-/home/groups/lei/chensj16/eca/src}
 BASE=${BASE:-/home/groups/lei/chensj16/eca/images/base/python312-slim.sif}
 OUT=${OUT:-/home/groups/lei/chensj16/eca/images}
 CACHE=${PIP_CACHE_DIR:-$SCRATCH/pip-cache}
-# the probe's PCA (0.6.11; brisc before): the abi3 wheel of eca-pca's release v0.1.1
-ECA_PCA="https://github.com/chansigit/eca-pca/releases/download/v0.1.1/eca_pca-0.1.1-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=0fcf1e44cffd090c657be90a068b443aec6296d90a5566ffc3a09f148f3f81d5"
+# the probe's PCA (0.6.11; brisc before): the abi3 wheel of eca-pca's release v0.1.2
+ECA_PCA="https://github.com/chansigit/eca-pca/releases/download/v0.1.2/eca_pca-0.1.2-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=148b9bb8fd3c2424f4397c4f12b25cade7715db1cf2f94180a40e46c189c1bc6"
 # the probe's Harmony (0.6.4; v0.2.2 since 0.6.5, v0.2.4 since 0.6.10): the prebuilt cp312 wheel of its release
 ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.4/eca_harmony-0.2.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=73b0b1c240a42c7ac6f487ad3f82bb132674e1053f3eb7c2c0be873e03768240"
 STANGENE=$(git -C "$SRC/stangene" rev-parse "${STANGENE:-HEAD}")
