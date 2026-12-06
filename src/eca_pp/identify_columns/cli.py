@@ -837,20 +837,23 @@ def _sample_block(ranked: list, by_label: dict, batch_cand: dict | None, ladder:
 
 
 def sample_unit(batch_block: dict | None, library: dict | None, platform: str, n_obs: int,
-                sample: dict | None = None) -> dict:
+                sample: dict | None = None, no_batch: bool = False) -> dict:
     """The per-sample QC unit a pipeline should take (eca-rsi decision 0016, owner 2026-10-03): the library
     when one was found, else the sample (`_sample_block`, owner 2026-10-08), else the batch, else the whole
     dataset when it is one sample by construction --
     a split-pool or plate assay has no library unit, and a dataset that fits one library is one -- and
     otherwise "stop": a large droplet-like dataset with no batch lost its library identity, and only
-    the owner (a sample map) or a re-run with --platform may decide it. Downstream reads this verdict
-    and keeps no copy of the rule."""
+    the owner (a sample map) or a re-run with --platform may decide it. `--batch none` (no_batch) is that
+    decision: with no library or sample column the dataset is one sample, "whole" (owner 2026-12-05, msk-pooled
+    sample_E/H, tome-mouse E11.5/E13.5). Downstream reads this verdict and keeps no copy of the rule."""
     if library:
         return {"value": "library", "reason": library["evidence"]}
     if sample:
         return {"value": "sample", "reason": f"sample {sample['label']!r}: {sample['evidence']}"}
     if batch_block:
         return {"value": "batch", "reason": f"batch {batch_block.get('label') or batch_block.get('value')!r}"}
+    if no_batch:
+        return {"value": "whole", "reason": "set by the driver: --batch none, the dataset is one sample"}
     if platform in ("split-pool", "plate"):
         return {"value": "whole", "reason": f"no batch on a {platform} platform, whose wells are no samples"}
     if n_obs <= LIBRARY_MAX_CELLS:
@@ -950,7 +953,8 @@ def _run(args, res: dict, classifier) -> int:
         library = _library_block(adata, candidates, platform["value"], batch_cand, args.outdir)
         res["n_obs"] = int(adata.n_obs)
         sample = _sample_block(ranked, by_label, batch_cand, res["ladder"]) if probed and not library else None
-        res["sample_unit"] = sample_unit(batch_block, library, platform["value"], adata.n_obs, sample)
+        res["sample_unit"] = sample_unit(batch_block, library, platform["value"], adata.n_obs, sample,
+                                         no_batch=args.batch == "none")
         return _finish(res, batch_block, ct_block, evidence, library, sample)
 
     # ③ verify the ranked batch candidates in order

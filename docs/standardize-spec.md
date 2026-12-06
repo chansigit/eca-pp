@@ -282,6 +282,12 @@ python -m eca_pp.standardize SRC.h5ad -o OUTDIR \
   (相等仍按 log1p);还原值放不进 int32 或非有限时 `reverse_log1p` 抛 OverflowError,`get_counts` 换下一个候选。
   已记录的 1250 个 standardize 决定无一改变(60 个带线性得分,都不翻转;其余 log1p 决定的得分都 ≥ 0.99)。
   stangene 0.6.0(`8f2411b`,PyPI,代码同 `3a1e998`)。依赖改为 `stancounts>=0.3.1`;安装不再从 GitHub 取这两个包。
+- 0.6.9(owner 2026-12-05,本步代码不变,依赖变了):stancounts 0.3.2(`23ad19f`)还原 **normalize_total + log1p 做了
+  两次**的矩阵(scanpy 在已 log 的数据上又跑一遍;Bai et al. 的 GSE164522):每个细胞 expm1(x) = a·log1p(s·c),由最小两档
+  (c = 1 与 2 或 3)解出 s。`metrics.x_normalization` 多出 `is_log1p_twice` 与 `scores.e_twice`,`base` 可为
+  `"e_twice"`;此时 `scale_factors` 为 NaN。只有 e_twice 得分 > 0.95 且比所有单次模型高 0.05 以上才采用(单次 log1p
+  是它 s → 0 的极限,在单次 log 数据上它也得约 0.98)。GSE164522 全部细胞还原,再归一化两次与 X 相差 5e-7;Bai 的其余
+  7 个 log 来源判定不变。依赖改为 `stancounts>=0.3.2`。
 
 - v0.1 产出:仅 `result.json`;**v0.2 起产出 `standardized.h5ad` + `result.json`**。
 - v0.2 新增参数:`--species` / `--llm`(F4a)、`--keep-unmapped`(F4)。

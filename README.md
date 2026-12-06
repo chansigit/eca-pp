@@ -134,17 +134,17 @@ an interactive version with search, zoom, and guided views.
 ECA-PP runs on CPUs under Linux with Python 3.12: its integration trials use our build of
 [brisc](https://github.com/chansigit/brisc), made for CPython 3.12 and glibc 2.39 or newer,
 and our [eca-harmony](https://github.com/chansigit/eca-harmony) for Harmony.
-Install release v0.6.8 from GitHub, preferably in a dedicated environment:
+Install release v0.6.9 from GitHub, preferably in a dedicated environment:
 
 ```bash
 pip install \
-  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.8.tar.gz" \
+  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.9.tar.gz" \
   --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812 \
   --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2
 ```
 
 [stangene](https://github.com/chansigit/stangene) and [stancounts](https://github.com/chansigit/stancounts),
-the gene-mapping and counts-recovery dependencies, come from PyPI (stangene 0.6.0 and stancounts 0.3.1 or
+the gene-mapping and counts-recovery dependencies, come from PyPI (stangene 0.6.0 and stancounts 0.3.2 or
 later). The two `--find-links` are where pip finds the brisc and eca-harmony builds; without them
 the install fails. To work on ECA-PP itself, clone this repository and run
 `pip install ".[probe,openai]"` with the same `--find-links` arguments.
@@ -207,7 +207,8 @@ evidence. For example, ECA-PP may identify a sequencing channel as the batch but
 conclude that the cells are already sufficiently mixed and correction is unnecessary.
 
 If you already know the batch, name it: `--batch donor` runs the integration trial on that
-column alone, and `--batch none` records that the data have no batch and runs no trial.
+column alone, and `--batch none` records that the data have no batch and runs no trial; without a
+library or sample column the whole dataset is then one sample (`sample_unit: "whole"`).
 The cell-type column is still identified either way.
 
 <details>

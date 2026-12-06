@@ -355,6 +355,15 @@ def test_no_grouping_columns_concludes_no_batch(tmp_path):
     assert res["sample_unit"]["value"] == "whole" and res["n_obs"] <= 30000  # fits one library
 
 
+def test_batch_none_makes_a_large_dataset_one_sample():
+    # owner 2026-12-05: --batch none on a large droplet dataset with no library or sample column is "whole", not stop.
+    from eca_pp.identify_columns.cli import sample_unit
+    assert sample_unit(None, None, "unknown", 455_124)["value"] == "stop"
+    assert sample_unit(None, None, "unknown", 455_124, no_batch=True)["value"] == "whole"
+    lib = {"evidence": "lib"}
+    assert sample_unit(None, lib, "unknown", 455_124, no_batch=True)["value"] == "library"
+
+
 def test_sample_unit_is_the_library_then_the_batch_then_the_whole_dataset_or_stop():
     from eca_pp.identify_columns.cli import sample_unit
     library, batch = {"evidence": "23 libraries"}, {"label": "donor"}

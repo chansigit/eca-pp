@@ -213,7 +213,8 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
 - `--batch COL|none`(0.6.2,owner 2026-12-04):运行的人指定 batch,用于探针分不清的数据。
   Tahoe-100M 的 `sample` 是 Parse 第一轮的孔,一孔一种药,探针把它当批次采纳,校正掉的是药物效应。
   `none`:batch=null,不做试验,`batch_evidence` 记 `set by the driver: --batch none`;sample 仍取阶梯里
-  第一个 rung-1 列(`sample_unit` = sample)。`COL`:须是 obs 的分组候选(平台排除的列如 split-pool 的
+  第一个 rung-1 列(`sample_unit` = sample);既无文库也无 sample 列时,0.6.9 起 `sample_unit` = whole(整个数据集
+  当一个样本),不再是 stop(owner 2026-12-05:msk-pooled sample_E/H、tome-mouse E11.5/E13.5 找不到样本列,按无批次处理)。`COL`:须是 obs 的分组候选(平台排除的列如 split-pool 的
   `sublibrary` 也可以),只试这一列;batch 就是它。correction:adopted 为 recommended,correction_unnecessary
   (整合前已混合)为 unnecessary;rejected 时 0.6.6 起(owner 2026-12-05)分两种:Harmony 100 轮内不收敛为
   `not_converged`,收敛但增益不足 0.05(批次没混开,校正也混不开)为 `ineffective`,此前两者都记 unnecessary,
