@@ -152,10 +152,11 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
 - 依赖经 extras `[probe]` 安装:scanpy、brisc(PCA)、eca-harmony(Harmony)、numba、scikit-learn、threadpoolctl
   (LISI;0.6.4 起不再用 harmonypy)。
-  eca-harmony 用它的 release `v0.2.2`(提交 f0bea30,0.6.5 起;0.6.4 用 v0.2.1)附带的预编译 wheel(manylinux_2_28,
-  CPython 3.10–3.14),`pyproject.toml` 钉 `eca-harmony==0.2.2`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2`;
+  eca-harmony 用它的 release `v0.2.4`(提交 770cb27,0.6.10 起;0.6.5–0.6.9 用 v0.2.2,0.6.4 用 v0.2.1)附带的预编译 wheel(manylinux_2_28,
+  CPython 3.10–3.14),`pyproject.toml` 钉 `eca-harmony==0.2.4`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4`;
   镜像按 sha256 装 cp312 的 wheel。0.2.1 起会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。0.2.2 只修 bug
-  (参数检查、float16 溢出、零范数质心等),合法输入的 CPU 结果与 0.2.1 逐位相同。brisc 只用我们自己的构建
+  (参数检查、float16 溢出、零范数质心等),合法输入的 CPU 结果与 0.2.1 逐位相同。0.2.4(0.2.3 只改测试和文档)修的是 probe 碰不到的边界情况(`OMP_DYNAMIC`、float32 NaN 标签、
+  PyTorch 设备、`pca_gpu`、GPU 报错),合法输入的 CPU 结果与 0.2.2 逐位相同(owner 2026-12-06 升级)。brisc 只用我们自己的构建
   (所有者 2026-12-01),来自我们公开的 fork `github.com/chansigit/brisc`:源码在分支 `eca`(目前是上游 f7b9812 原样,
   即第一个带 `pca(scale=False)` 的提交;PyPI 的 0.2.6 没有),编好的 wheel 作为该 fork 的 release
   `wheel-0.2.7.dev6-gf7b9812` 发布(CPython 3.12,需要 glibc ≥ 2.39),安装不依赖任何本地路径。0.5.9 起

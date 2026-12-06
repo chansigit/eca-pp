@@ -160,7 +160,7 @@ eca-harmony 的 wheel 要 glibc ≥ 2.28)。在本 repo 的 checkout 里:
 ```bash
 pip install ".[probe,openai]" \
             --find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812 \
-            --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.2
+            --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4
 ```
 
 两个 `--find-links` 是我们 brisc 和 eca-harmony 构建的所在,不加则装不上;stangene、stancounts 从 PyPI 装

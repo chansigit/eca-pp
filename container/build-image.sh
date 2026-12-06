@@ -22,8 +22,8 @@ BASE=${BASE:-/home/groups/lei/chensj16/eca/images/base/python312-slim.sif}
 OUT=${OUT:-/home/groups/lei/chensj16/eca/images}
 CACHE=${PIP_CACHE_DIR:-$SCRATCH/pip-cache}
 BRISC="https://github.com/chansigit/brisc/releases/download/wheel-0.2.7.dev6-gf7b9812/brisc-0.2.7.dev6%2Bgf7b9812-cp312-cp312-manylinux_2_39_x86_64.whl#sha256=d4bf4e1538ab2d1f187a336c1ad0eaad9e8fb4f93ea6514e5f73d4f0756bd42e"
-# the probe's Harmony (0.6.4; v0.2.2 since 0.6.5): the prebuilt cp312 wheel of its release
-ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.2/eca_harmony-0.2.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=d84f5d58bc7933d6efbaa1772cab4fa23958eee78519fb90fa76eaab654801fe"
+# the probe's Harmony (0.6.4; v0.2.2 since 0.6.5, v0.2.4 since 0.6.10): the prebuilt cp312 wheel of its release
+ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.4/eca_harmony-0.2.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=73b0b1c240a42c7ac6f487ad3f82bb132674e1053f3eb7c2c0be873e03768240"
 STANGENE=$(git -C "$SRC/stangene" rev-parse "${STANGENE:-HEAD}")
 STANCOUNTS=$(git -C "$SRC/stancounts" rev-parse "${STANCOUNTS:-HEAD}")
 COMMIT=$(git -C "$REPO" rev-parse "$TAG^{commit}")
