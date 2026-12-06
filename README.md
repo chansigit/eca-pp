@@ -139,7 +139,7 @@ Install release v0.6.10 from GitHub, preferably in a dedicated environment:
 ```bash
 pip install \
   "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.10.tar.gz" \
-  --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.0 \
+  --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.1 \
   --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4
 ```
 

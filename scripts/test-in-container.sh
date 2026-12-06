@@ -13,9 +13,9 @@ SIF="${1:-${ECA_SIF:-/home/groups/lei/chensj16/eca/images/base/python312-slim.si
 STANCOUNTS_SRC="${STANCOUNTS_SRC:-/home/groups/lei/chensj16/eca/src/stancounts}"
 STANGENE_SRC="${STANGENE_SRC:-/home/groups/lei/chensj16/eca/src/stangene}"
 PIP_CACHE="${PIP_CACHE:-$SCRATCH/pip-cache}"
-# eca-pca, the probe's PCA (0.6.11; see pyproject.toml): the wheel of its release v0.1.0, with the sha256 pip checks.
+# eca-pca, the probe's PCA (0.6.11; see pyproject.toml): the wheel of its release v0.1.1, with the sha256 pip checks.
 # ECA_PCA_WHEEL=<file> installs a local copy of the same wheel instead.
-ECA_PCA_WHEEL="${ECA_PCA_WHEEL:-https://github.com/chansigit/eca-pca/releases/download/v0.1.0/eca_pca-0.1.0-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=f66a09436e55cc512756af032bceae17455f41c53fdc884cb3788e06489825ef}"
+ECA_PCA_WHEEL="${ECA_PCA_WHEEL:-https://github.com/chansigit/eca-pca/releases/download/v0.1.1/eca_pca-0.1.1-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=0fcf1e44cffd090c657be90a068b443aec6296d90a5566ffc3a09f148f3f81d5}"
 BIND=/scratch,/home/users
 # eca-harmony, the probe's Harmony (0.6.4): the prebuilt cp312 wheel of its release v0.2.4 (0.6.10); ECA_HARMONY_WHEEL=<file> likewise.
 ECA_HARMONY_WHEEL="${ECA_HARMONY_WHEEL:-https://github.com/chansigit/eca-harmony/releases/download/v0.2.4/eca_harmony-0.2.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=73b0b1c240a42c7ac6f487ad3f82bb132674e1053f3eb7c2c0be873e03768240}"

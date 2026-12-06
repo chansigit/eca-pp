@@ -161,9 +161,9 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   CPython 3.10–3.14),`pyproject.toml` 钉 `eca-harmony==0.2.4`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4`;
   镜像按 sha256 装 cp312 的 wheel。0.2.1 起会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。0.2.2 只修 bug
   (参数检查、float16 溢出、零范数质心等),合法输入的 CPU 结果与 0.2.1 逐位相同。0.2.4(0.2.3 只改测试和文档)修的是 probe 碰不到的边界情况(`OMP_DYNAMIC`、float32 NaN 标签、
-  PyTorch 设备、`pca_gpu`、GPU 报错),合法输入的 CPU 结果与 0.2.2 逐位相同(owner 2026-12-06 升级)。eca-pca 用它的 release `v0.1.0`(提交
-  a24a072,0.6.11 起)的 abi3 wheel(CPython ≥ 3.11,glibc ≥ 2.34,x86-64-v3,依赖只有 numpy),`pyproject.toml` 钉
-  `eca-pca==0.1.0`,安装时 `--find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.0`;镜像按
+  PyTorch 设备、`pca_gpu`、GPU 报错),合法输入的 CPU 结果与 0.2.2 逐位相同(owner 2026-12-06 升级)。eca-pca 用它的 release `v0.1.1`(提交
+  aaada94,0.6.11 起;同一台机器上与 0.1.0 逐位相同)的 abi3 wheel(CPython ≥ 3.11,glibc ≥ 2.34,x86-64-v3,依赖只有 numpy),`pyproject.toml` 钉
+  `eca-pca==0.1.1`,安装时 `--find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.1`;镜像按
   sha256 装。0.5.8–0.6.10 的 brisc 是我们 fork `github.com/chansigit/brisc` 上游 f7b9812 原样的构建
   (`0.2.7.dev6+gf7b9812`,CPython 3.12,glibc ≥ 2.39),随 brisc 一起去掉的还有 polars。
 
