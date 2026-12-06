@@ -2,7 +2,7 @@
 # Build the eca-pp image the way eca-rsi builds its own (ops/build-images.sh there): extract the base image to a
 # sandbox without privileges, add the packages, pack the sandbox by hand, then test the image.
 #   base      images/base/python312-slim.sif (Debian 13, glibc 2.41, CPython 3.12; the venv eca-pp-ct runs in it too)
-#   packages  container/requirements.lock (third-party, exact versions), brisc and eca-harmony from releases of our
+#   packages  container/requirements.lock (third-party, exact versions), eca-pca and eca-harmony from releases of our
 #             repositories (sha256 checked), eca-pp, stangene and stancounts from commits (git archive, never a working tree), all in the
 #             image's own Python under /usr/local. /opt/eca-pp/BUILD.json names the commits.
 #   run       apptainer run eca-pp-<version>.sif run IN -o OUT    (the runscript is `python3.12 -I -m eca_pp`;
@@ -21,7 +21,8 @@ SRC=${SRC:-/home/groups/lei/chensj16/eca/src}
 BASE=${BASE:-/home/groups/lei/chensj16/eca/images/base/python312-slim.sif}
 OUT=${OUT:-/home/groups/lei/chensj16/eca/images}
 CACHE=${PIP_CACHE_DIR:-$SCRATCH/pip-cache}
-BRISC="https://github.com/chansigit/brisc/releases/download/wheel-0.2.7.dev6-gf7b9812/brisc-0.2.7.dev6%2Bgf7b9812-cp312-cp312-manylinux_2_39_x86_64.whl#sha256=d4bf4e1538ab2d1f187a336c1ad0eaad9e8fb4f93ea6514e5f73d4f0756bd42e"
+# the probe's PCA (0.6.11; brisc before): the abi3 wheel of eca-pca's release v0.1.0
+ECA_PCA="https://github.com/chansigit/eca-pca/releases/download/v0.1.0/eca_pca-0.1.0-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=f66a09436e55cc512756af032bceae17455f41c53fdc884cb3788e06489825ef"
 # the probe's Harmony (0.6.4; v0.2.2 since 0.6.5, v0.2.4 since 0.6.10): the prebuilt cp312 wheel of its release
 ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.4/eca_harmony-0.2.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=73b0b1c240a42c7ac6f487ad3f82bb132674e1053f3eb7c2c0be873e03768240"
 STANGENE=$(git -C "$SRC/stangene" rev-parse "${STANGENE:-HEAD}")
@@ -44,10 +45,10 @@ echo "$(date +%T) extract $BASE"
 apptainer build --sandbox sb "$BASE" 2>&1 | tail -n 1
 echo "$(date +%T) install"
 ctr "$BASE" python3.12 -m pip install -q --disable-pip-version-check --root "$WORK/sb" --no-deps \
-    --no-warn-script-location --cache-dir "$CACHE" -r requirements.lock "$BRISC" "$ECA_HARMONY" src/stancounts src/stangene src/eca-pp
+    --no-warn-script-location --cache-dir "$CACHE" -r requirements.lock "$ECA_PCA" "$ECA_HARMONY" src/stancounts src/stangene src/eca-pp
 mkdir -p sb/opt/eca-pp; cp requirements.lock sb/opt/eca-pp/
-printf '{"eca_pp": "%s", "eca_pp_commit": "%s", "stangene_commit": "%s", "stancounts_commit": "%s", "brisc_wheel": "%s", "eca_harmony_wheel": "%s", "base_image_sha256": "%s", "built": "%s"}\n' \
-    "$TAG" "$COMMIT" "$STANGENE" "$STANCOUNTS" "${BRISC##*/}" "${ECA_HARMONY##*/}" "$(sha256sum "$BASE" | cut -d' ' -f1)" "$(date -Iseconds)" \
+printf '{"eca_pp": "%s", "eca_pp_commit": "%s", "stangene_commit": "%s", "stancounts_commit": "%s", "eca_pca_wheel": "%s", "eca_harmony_wheel": "%s", "base_image_sha256": "%s", "built": "%s"}\n' \
+    "$TAG" "$COMMIT" "$STANGENE" "$STANCOUNTS" "${ECA_PCA##*/}" "${ECA_HARMONY##*/}" "$(sha256sum "$BASE" | cut -d' ' -f1)" "$(date -Iseconds)" \
     > sb/opt/eca-pp/BUILD.json
 printf '#!/bin/sh\nexec /usr/local/bin/python3.12 -I -m eca_pp "$@"\n' > sb/.singularity.d/runscript
 chmod 755 sb/.singularity.d/runscript
@@ -64,9 +65,9 @@ rm -rf sb image.sqfs
 echo "$(date +%T) verify"
 ctr "$IMAGE" python3.12 -m pip check --disable-pip-version-check
 ctr "$IMAGE" python3.12 -I -c "
-import json, eca_pp, stangene, stancounts, brisc, eca_harmony
+import json, eca_pp, stangene, stancounts, eca_pca, eca_harmony
 from stangene.references import load_reference
-mods = (eca_pp, stangene, stancounts, brisc, eca_harmony)
+mods = (eca_pp, stangene, stancounts, eca_pca, eca_harmony)
 assert all(m.__file__.startswith('/usr/local/lib/python3.12/site-packages/') for m in mods), [m.__file__ for m in mods]
 for sp in ('human', 'mouse'):
     assert load_reference(sp)['annotation_names'], sp + ': no annotation names'

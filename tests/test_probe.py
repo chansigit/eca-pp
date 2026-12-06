@@ -31,7 +31,7 @@ def test_true_batch_column_shows_effect_and_gain(tmp_path):
     assert not [k for k in m if "clisi" in k]   # 0.5.8: the verdict reads iLISI only
     assert m["ilisi_norm_pre"] < 0.6          # real batch effect separates
     assert m["harmony_converged"] is True
-    assert m["engine"].startswith("brisc ") and "eca-harmony " in m["engine"]
+    assert m["engine"].startswith("eca-pca ") and "eca-harmony " in m["engine"]
     assert m["threads"] >= 1
     assert m["ilisi_norm_post"] - m["ilisi_norm_pre"] >= 0.1
     assert "umap" not in res
@@ -87,21 +87,6 @@ def test_single_batch_rejected(tmp_path):
     assert code == 2 and res["status"] == "rejected"
 
 
-def test_clipped_scaled_is_scanpy_scale_up_to_column_constants():
-    import scanpy as sc
-    import scipy.sparse as sp
-
-    from eca_pp.probe.cli import _clipped_scaled
-
-    # ~8 expressing cells in 2000 per gene: their z-scores are near 16, so the clip acts
-    X = sp.random(2000, 40, density=0.004, format="csr", random_state=3, dtype=np.float64)
-    X.data = np.log1p(20 * X.data)
-    ref = sc.pp.scale(X.toarray(), max_value=10, copy=True)
-    got = _clipped_scaled(X).toarray().astype(np.float64)
-    assert np.abs(ref).max() == 10                    # the clip is exercised
-    np.testing.assert_allclose(got - got.mean(0), ref - ref.mean(0), atol=1e-5)
-
-
 def test_missing_column_rejected(tmp_path):
     src = make_integration_h5ad(tmp_path / "s.h5ad")
     code, res = run(tmp_path, src, "--batch-col", "nope")
@@ -127,6 +112,29 @@ def test_reproducible(tmp_path):
     _, r2 = run(tmp_path / "b", src, "--batch-col", "batch", "--n-cells", 500)
     assert r1["metrics"]["ilisi_norm_pre"] == r2["metrics"]["ilisi_norm_pre"]
     assert r1["metrics"]["ilisi_norm_post"] == r2["metrics"]["ilisi_norm_post"]
+
+
+def test_pca_is_scanpy_scale_and_pca():
+    """The probe's PCA (eca-pca since 0.6.11) is scanpy's scale(max_value=10) + pca, with which the
+    verdict thresholds were set: the same PCs up to sign, the clip exercised."""
+    import scanpy as sc
+    import scipy.sparse as sp
+
+    from eca_pp.probe.cli import _pca
+
+    rng = np.random.default_rng(3)
+    X = sp.random(2000, 300, density=0.05, format="csr", random_state=3, dtype=np.float64)
+    X.data = np.log1p(20 * X.data)
+    X[:2, :5] = 8.0                                   # two high cells: z-scores near 30, so the clip acts
+    X = sp.csr_matrix(X)
+    hvg = np.zeros(300, bool); hvg[rng.choice(300, 200, replace=False)] = True; hvg[:5] = True
+    ref = sc.pp.scale(X[:, hvg].toarray(), max_value=10, copy=True)
+    assert np.abs(ref).max() == 10
+    ref = sc.tl.pca(ref, n_comps=10, svd_solver="arpack", random_state=0)
+    got = _pca(X, hvg, 10)
+    assert got.dtype == np.float32 and got.shape == (2000, 10)
+    r = [abs(np.corrcoef(got[:, k], ref[:, k])[0, 1]) for k in range(10)]
+    assert min(r) > 0.9999, r
 
 
 def test_in_memory_dataset_gives_the_file_result(tmp_path):

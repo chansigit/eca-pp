@@ -103,20 +103,25 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   抽样出的细胞上计算 log1p(normalize_total(counts, 1e4)):每个细胞的归一化只依赖它自己,
   所以先抽样再归一化与先归一化再抽样相同,不必归一化全量矩阵。
 - 流程:抽样 →(X 是 counts 时归一化)→ HVG → PCA → Harmony → 指标。
-  **PCA 用 brisc 计算**(0.5.8 起),**Harmony 用 eca-harmony**(0.6.4 起,owner 2026-12-04;此前是 brisc 的 Harmony)。PCA 仍是 scanpy 的 `scale(max_value=10)` + `pca`:
-  每个 HVG 缩放到零均值、单位方差并截断到 ±10,取 30 个主成分。brisc 的 PCA 是隐式缩放、不能截断,
-  所以先把截断折进稀疏矩阵(只改非零元素,每列的常数项由中心化消去,不生成稠密矩阵),再让 brisc
-  以 `scale=False`(只中心化)做 IRLBA,结果与 scanpy 的截断 PCA 相同。截断不能省:稀疏数据里
+  **PCA 用 eca-pca 计算**(0.6.11 起,owner 2026-12-06;0.5.8–0.6.10 用 brisc 的 IRLBA),**Harmony 用 eca-harmony**
+  (0.6.4 起,owner 2026-12-04;此前是 brisc 的 Harmony)。PCA 仍是 scanpy 的 `scale(max_value=10)` + `pca`:
+  每个 HVG 缩放到零均值、单位方差(ddof=1)并截断到 ±10,取 30 个主成分。我们自己的 eca-pca
+  (`github.com/chansigit/eca-pca`)的 `pca(X, hvg, n_comps)` 在稀疏矩阵上完成缩放、截断和中心化 PCA,不生成稠密矩阵
+  (brisc 时期由 eca-pp 自己把截断折进稀疏矩阵,再让 brisc 以 `scale=False` 做 IRLBA)。测试
+  `test_pca_is_scanpy_scale_and_pca` 守住与 scanpy 的一致(每个 PC 相关 > 0.9999)。同一台机器上任意线程数逐位相同,
+  不同 CPU 型号之间不保证逐位相同。换 eca-pca 前在 124 条已记录 trial 上对比(104 条增益在 0.05 ± 0.03 内,另 20 条
+  随机;0.6.10 镜像对开发版,同一节点、16 线程):判定 0 条翻转、收敛 0 条变化;整合前归一化 iLISI 最多差 1e-4,
+  整合后中位数差 2e-4、最大 0.012,无系统偏差;HVG+PCA 一步中位数 14.4 s → 4.4 s。截断不能省:稀疏数据里
   少数细胞表达的基因 z 值远超 10,不截断时 121 条已记录 trial 中 17 条的判定会变。
   Harmony 是我们自己的 eca-harmony(`github.com/chansigit/eca-harmony`,eca-rsi 整合用的同一个,其决定 0028)的
   `eharmonize`,Harmony2 默认参数,seed 取 `--seed`。线程数是作业分到的 CPU 数(进程的 affinity mask,即 Slurm
-  的 cpuset,在导入 brisc 和 eca-harmony 之前读取;0.2.2 以前 eca-harmony 的导入会把 mask 放宽到整个节点),不压成单线程;PCA 也用
+  的 cpuset,在导入 eca-pca 和 eca-harmony 之前读取;0.2.2 以前 eca-harmony 的导入会把 mask 放宽到整个节点),不压成单线程;PCA 也用
   同样多的线程。同一 seed、同一线程数结果可重复,线程数不同时略有差别,所以 `metrics.threads` 记下线程数。
   线程数超过空闲 CPU 时 Harmony 会急剧变慢(实测 3 万细胞:4 线程 0.14 s,被其他进程占满的 16 线程 4.8 s),
   不要在已被其他进程占用的分配里跑。HVG 仍由 scanpy 选取。
   identify-columns 在进程内调用 probe 时把已读入的数据集直接传给它(0.5.8 起),每个候选不再
   重读一遍 h5ad;命令行单独运行时照旧读文件,两种方式指标相同。
-  `metrics.engine` 记录 brisc 和 eca-harmony 的版本。
+  `metrics.engine` 记录 PCA(eca-pca,此前 brisc)和 eca-harmony 的版本。
   换 eca-harmony 前在 40 条已记录 trial 上对比(30 条是增益离阈值 0.05 最近的,0.043–0.057,另 10 条随机;
   同一抽样、同一 PCA):判定 0 条改变,增益差中位数 −0.0003,范围 −0.0064 到 +0.0033,两者都收敛。
 - **指标**:LISI 0.6.4 起由 eca-pp 自己算(`probe/lisi.py`):每个细胞除自身外的 90 个(3 × perplexity 30)精确
@@ -150,21 +155,17 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   - 画像记录组规模与微组比例;probe 记录批次数、组大小摘要与批次对
     主成分的回归方差(辅助判定 ②)。当前未输出批次×细胞类型混杂度指标。
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
-- 依赖经 extras `[probe]` 安装:scanpy、brisc(PCA)、eca-harmony(Harmony)、numba、scikit-learn、threadpoolctl
+- 依赖经 extras `[probe]` 安装:scanpy、eca-pca(PCA,0.6.11 起;此前 brisc)、eca-harmony(Harmony)、numba、scikit-learn、threadpoolctl
   (LISI;0.6.4 起不再用 harmonypy)。
   eca-harmony 用它的 release `v0.2.4`(提交 770cb27,0.6.10 起;0.6.5–0.6.9 用 v0.2.2,0.6.4 用 v0.2.1)附带的预编译 wheel(manylinux_2_28,
   CPython 3.10–3.14),`pyproject.toml` 钉 `eca-harmony==0.2.4`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4`;
   镜像按 sha256 装 cp312 的 wheel。0.2.1 起会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。0.2.2 只修 bug
   (参数检查、float16 溢出、零范数质心等),合法输入的 CPU 结果与 0.2.1 逐位相同。0.2.4(0.2.3 只改测试和文档)修的是 probe 碰不到的边界情况(`OMP_DYNAMIC`、float32 NaN 标签、
-  PyTorch 设备、`pca_gpu`、GPU 报错),合法输入的 CPU 结果与 0.2.2 逐位相同(owner 2026-12-06 升级)。brisc 只用我们自己的构建
-  (所有者 2026-12-01),来自我们公开的 fork `github.com/chansigit/brisc`:源码在分支 `eca`(目前是上游 f7b9812 原样,
-  即第一个带 `pca(scale=False)` 的提交;PyPI 的 0.2.6 没有),编好的 wheel 作为该 fork 的 release
-  `wheel-0.2.7.dev6-gf7b9812` 发布(CPython 3.12,需要 glibc ≥ 2.39),安装不依赖任何本地路径。0.5.9 起
-  `pyproject.toml` 把版本钉死到带提交号的 `0.2.7.dev6+gf7b9812`,PyPI 上不可能有这个版本,所以 pip 拿不到我们的
-  wheel 就报错,不会换成别的版本;安装时用
-  `--find-links https://github.com/chansigit/brisc/releases/expanded_assets/wheel-0.2.7.dev6-gf7b9812`
-  或 wheel 的地址加 sha256(`scripts/test-in-container.sh` 的做法)。Sherlock 上的 `eca/src/brisc` 和
-  `venvs/brisc-eval/wheels` 是同一份源码和同一个文件的副本。
+  PyTorch 设备、`pca_gpu`、GPU 报错),合法输入的 CPU 结果与 0.2.2 逐位相同(owner 2026-12-06 升级)。eca-pca 用它的 release `v0.1.0`(提交
+  a24a072,0.6.11 起)的 abi3 wheel(CPython ≥ 3.11,glibc ≥ 2.34,x86-64-v3,依赖只有 numpy),`pyproject.toml` 钉
+  `eca-pca==0.1.0`,安装时 `--find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.0`;镜像按
+  sha256 装。0.5.8–0.6.10 的 brisc 是我们 fork `github.com/chansigit/brisc` 上游 f7b9812 原样的构建
+  (`0.2.7.dev6+gf7b9812`,CPython 3.12,glibc ≥ 2.39),随 brisc 一起去掉的还有 polars。
 
 探测方法固定为 Harmony;正式 integration 环节自行选择方法(Harmony /
 scVI / MrVI),批次列的身份判定与层级选择与整合方法无关。已知偏差:对
@@ -322,7 +323,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   `metrics.llm` 中 `calls` 包含失败/超时尝试,
   并分列 `successful_calls` / `failed_calls` / `timeout_calls` /
   `failed_seconds` / `failures`(附账户级账单查询 URL)。
-- 打包:extras `[probe]`(scanpy/brisc/eca-harmony/numba/scikit-learn/threadpoolctl)、
+- 打包:extras `[probe]`(scanpy/eca-pca/eca-harmony/numba/scikit-learn/threadpoolctl)、
   `[agent]`(OpenAI + DSH/MCP)、`[openai]`(仅 OpenAI)、`[llm]`(DSH 兼容 extra)、
   `[claude]`(Claude 后端);核心包不引入模型 SDK。
 - 默认 `HARNESS=openai`、`doubao-seed-2-1-turbo-260628`、reasoning=`medium`(`OPENAI_AGENTS_REASONING_EFFORT` 可调;minimal 曾漏看值计数表中的注释列)。

@@ -2,14 +2,13 @@
 (identify-columns spec §5).
 
 A seeded group-preserving subsample → HVG → PCA → Harmony → iLISI.
-PCA is computed with brisc, Harmony with eca-harmony (our own, which eca-rsi integrates
-with), both on the THREADS CPUs the job was given. The PCA is scanpy's
-``scale(max_value=10)`` + ``pca``: the clip is folded into the sparse matrix
-first (``_clipped_scaled``), because brisc scales implicitly and cannot clip.
+PCA is computed with eca-pca (scanpy's ``scale(max_value=10)`` + ``pca``, sparse; 0.6.11,
+brisc before), Harmony with eca-harmony (our own, which eca-rsi integrates with), both on
+the THREADS CPUs the job was given.
 A non-converging or crashing Harmony run is a
 LEGITIMATE observation (status ok, ``harmony_converged: false``) — it is
 exactly the pathology this tool exists to detect. Heavy dependencies
-(scanpy/brisc/eca-harmony/numba/scikit-learn) are imported lazily and ship in the ``[probe]`` extra.
+(scanpy/eca-pca/eca-harmony/numba/scikit-learn) are imported lazily and ship in the ``[probe]`` extra.
 """
 
 from __future__ import annotations
@@ -33,11 +32,11 @@ log = logging.getLogger("eca_pp.probe")
 DEFAULT_N_CELLS = 5000
 DEFAULT_N_HVG = 2000
 N_PCS = 30
-SCALE_MAX = 10.0            # sc.pp.scale(max_value=10); the verdict thresholds were set with it
 HARMONY_MAX_ITER = 100      # as eca-rsi's cellgraph.HARMONY_MAX_ITERATIONS (owner 2026-12-05, 0.6.7)
-# The CPUs the job was given (Slurm's cpuset = the affinity mask), read before brisc and
+# The CPUs the job was given (Slurm's cpuset = the affinity mask), read before eca-pca and
 # eca-harmony are imported (eca-harmony before 0.2.2 widened the mask to every core of the node).
-# brisc's PCA, eca-harmony and the LISI use all of them.
+# The PCA, eca-harmony and the LISI use all of them. eca-pca scales with scanpy's max_value=10
+# (eca_pca.SCALE_MAX), with which the verdict thresholds were set.
 THREADS = max(1, len(os.sched_getaffinity(0)))
 LISI_PERPLEXITY = 30
 MIN_CELLS = 300
@@ -155,57 +154,13 @@ def _pc_regression_r2(pcs: np.ndarray, var_ratio: np.ndarray, batch: pd.Series) 
     return round(float((np.asarray(r2) * w).sum() / w.sum()), 4)
 
 
-def _brisc(n_obs: int, X=None, var=None, obs=None, obsm=None):
-    """A brisc dataset from arrays, built as eca-rsi's cellgraph builds it."""
-    import polars as pl
-    import scipy.sparse as sp
-    from brisc import SingleCell
-
-    X = (sp.csr_array((n_obs, 1), dtype=np.float32) if X is None
-         else sp.csr_array(X, dtype=np.float32))
-    var = pl.DataFrame({"_gene": np.arange(X.shape[1]).astype(str), **(var or {})})
-    obs = pl.DataFrame({"_cell": np.arange(n_obs).astype(str), **(obs or {})})
-    return SingleCell(X=X, obs=obs, var=var, obsm=obsm or {},
-                      num_threads=THREADS).skip_qc()
-
-
-def _clipped_scaled(X, max_value: float = SCALE_MAX):
-    """Sparse ``Xh`` with X's pattern such that ``Xh + 1 c^T`` equals
-    ``clip(scale(X), -max_value, max_value)``, scale() being scanpy's: zero mean, unit
-    variance (ddof=1), a zero variance left alone.
-
-    ``c`` holds the value every zero entry of a gene takes after scaling and clipping:
-    one constant per column, which a centred PCA removes. So the centred, unscaled PCA
-    of ``Xh`` is the PCA of the clipped scaled matrix, and nothing is densified."""
-    import scipy.sparse as sp
-
-    X = sp.csr_matrix(X, dtype=np.float64)
-    n = X.shape[0]
-    mean = np.asarray(X.mean(axis=0)).ravel()
-    var = (np.asarray(X.multiply(X).mean(axis=0)).ravel() - mean ** 2) * n / (n - 1)
-    std = np.sqrt(np.maximum(var, 0))
-    std[std == 0] = 1
-    zero = np.clip(-mean / std, -max_value, max_value)
-    z = np.clip((X.data - mean[X.indices]) / std[X.indices], -max_value, max_value)
-    return sp.csr_matrix(((z - zero[X.indices]).astype(np.float32), X.indices, X.indptr),
-                         shape=X.shape)
-
-
-def _pca(X, n_comps: int, seed: int) -> np.ndarray:
-    """PCs of the log-normalized cells x genes matrix ``X`` (its highly variable genes):
-    each gene scaled to unit variance and clipped at SCALE_MAX, then brisc's IRLBA with
-    centring only. float32, cells x n_comps; the same for any number of threads."""
-    s = _brisc(X.shape[0], X=_clipped_scaled(X)).with_uns(normalized=True)
-    try:
-        # match_parallel: one thread computes what several do
-        s = s.pca(QC_column=None, hvg_column=None, num_PCs=int(n_comps), seed=seed,
-                  scale=False, match_parallel=THREADS == 1)
-    except TypeError as exc:
-        if "scale" not in str(exc):
-            raise
-        raise _Stop(EXIT_ERROR, ["this brisc has no pca(scale=False): it needs a release after "
-                                 "0.2.6, or a build of upstream main from f7b9812 on"]) from exc
-    return np.ascontiguousarray(s.obsm["pca"], dtype=np.float32)
+def _pca(X, hvg, n_comps: int) -> np.ndarray:
+    """PCs of the log-normalized cells x genes ``X`` on its highly variable genes ``hvg``
+    (boolean per gene): scanpy's scale(max_value=10) + centred PCA, computed by eca-pca
+    (our own, 0.6.11; brisc's IRLBA before) without densifying. float32, cells x n_comps;
+    the same for any number of threads on one CPU model."""
+    import eca_pca
+    return eca_pca.pca(X, hvg, int(n_comps), num_threads=THREADS)
 
 
 def _run_harmony(pcs: np.ndarray, batch: pd.Series, seed: int):
@@ -297,7 +252,7 @@ def _run(args, res: dict, adata=None) -> int:
     sc.pp.highly_variable_genes(A, n_top_genes=min(args.n_hvg, A.n_vars - 1))
     hvg = A.var.highly_variable.to_numpy()
     n_comps = min(N_PCS, A.n_obs - 1, int(hvg.sum()) - 1)
-    pre = _pca(A.X[:, hvg], n_comps, args.seed)
+    pre = _pca(A.X, hvg, n_comps)
     timings["hvg_pca"] = round(time.perf_counter() - t0, 3); t0 = time.perf_counter()
 
     post, converged, note, iterations = _run_harmony(pre, batch, args.seed)
@@ -309,7 +264,7 @@ def _run(args, res: dict, adata=None) -> int:
     if note:
         res["reasons"].append(note)
     m["pc_regression_r2"] = _pc_regression_r2(pre, pre.var(axis=0), batch)
-    m["engine"] = (f"brisc {importlib.metadata.version('brisc')} (PCA), "
+    m["engine"] = (f"eca-pca {importlib.metadata.version('eca-pca')} (PCA), "
                    f"eca-harmony {importlib.metadata.version('eca-harmony')} (Harmony)")
     m["threads"] = THREADS
     ilisi_pre = _lisi_median(pre, batch)
