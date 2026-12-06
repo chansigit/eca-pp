@@ -134,11 +134,11 @@ an interactive version with search, zoom, and guided views.
 ECA-PP runs on x86-64 CPUs under Linux with Python 3.11 or newer and glibc 2.34 or newer: its integration
 trials use our [eca-pca](https://github.com/chansigit/eca-pca) for PCA and our
 [eca-harmony](https://github.com/chansigit/eca-harmony) for Harmony.
-Install release v0.6.10 from GitHub, preferably in a dedicated environment:
+Install release v0.6.11 from GitHub, preferably in a dedicated environment:
 
 ```bash
 pip install \
-  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.10.tar.gz" \
+  "eca-pp[probe,openai] @ https://github.com/chansigit/eca-pp/archive/refs/tags/v0.6.11.tar.gz" \
   --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.1 \
   --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4
 ```
