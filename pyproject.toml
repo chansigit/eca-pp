@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eca-pp"
-version = "0.6.11"
+version = "0.6.12"
 description = "Standardized single-cell preprocessing for the Ensemble Cell Atlas ecosystem"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,9 +21,9 @@ dependencies = [
 test = ["pytest>=7.0"]
 llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
 # eca-pca computes the probe's PCA since 0.6.11 (owner 2026-12-06; brisc's IRLBA from 0.5.8, our own build of its
-# commit f7b9812): our own (github.com/chansigit/eca-pca), the abi3 wheel of its release v0.1.2 (commit 4a92609;
+# commit f7b9812): our own (github.com/chansigit/eca-pca), the abi3 wheel of its release v0.1.3 (commit d31536a;
 # CPython >= 3.11, glibc >= 2.34, x86-64-v3), installed with
-#   --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.2
+#   --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.3
 # eca_pca.pca does scanpy's scale(max_value=10) + centred PCA on the sparse HVG columns; the same bits for any number of
 # threads on one CPU model, not across CPU models. The LISI is our own since 0.6.4 (eca_pp/probe/lisi.py: numba weights, scikit-learn's
 # brute-force neighbours, threadpoolctl to hold them to the job's CPUs), with harmonypy 2.0's values; harmonypy left.
@@ -34,7 +34,7 @@ llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30
 # 0.2.2 since 0.6.5: bug fixes only; for valid input its CPU output is bit for bit 0.2.1's.
 # The image takes both wheels by their sha256 (container/build-image.sh).
 # scikit-learn and leidenalg left with the cLISI pseudo-labels (0.5.8).
-probe = ["scanpy>=1.10", "eca-pca==0.1.2", "eca-harmony==0.2.4", "numba>=0.57",
+probe = ["scanpy>=1.10", "eca-pca==0.1.3", "eca-harmony==0.2.4", "numba>=0.57",
          "scikit-learn>=1.1", "threadpoolctl>=3"]
 agent = ["openai-agents>=0.22,<1", "deepseek-harness-sdk>=0.1.2a3",
          "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
