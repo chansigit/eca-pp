@@ -2,7 +2,7 @@
 # Build the eca-pp image the way eca-rsi builds its own (ops/build-images.sh there): extract the base image to a
 # sandbox without privileges, add the packages, pack the sandbox by hand, then test the image.
 #   base      images/base/python312-slim.sif (Debian 13, glibc 2.41, CPython 3.12; the venv eca-pp-ct runs in it too)
-#   packages  container/requirements.lock (third-party, exact versions), eca-pca and eca-harmony from releases of our
+#   packages  container/requirements.lock (third-party, exact versions), eca-pca, eca-harmony, eca-neighbors from releases of our
 #             repositories (sha256 checked), eca-pp, stangene and stancounts from commits (git archive, never a working tree), all in the
 #             image's own Python under /usr/local. /opt/eca-pp/BUILD.json names the commits.
 #   run       apptainer run eca-pp-<version>.sif run IN -o OUT    (the runscript is `python3.12 -I -m eca_pp`;
@@ -23,8 +23,11 @@ OUT=${OUT:-/home/groups/lei/chensj16/eca/images}
 CACHE=${PIP_CACHE_DIR:-$SCRATCH/pip-cache}
 # the probe's PCA (0.6.11; brisc before): the abi3 wheel of eca-pca's release v0.1.3
 ECA_PCA="https://github.com/chansigit/eca-pca/releases/download/v0.1.3/eca_pca-0.1.3-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=dcbdc3a404f1b7989086c6c9437065ad516f301c8bc389c648d1ca5a71ef9c74"
-# the probe's Harmony (0.6.4; v0.2.2 since 0.6.5, v0.2.4 since 0.6.10): the prebuilt cp312 wheel of its release
-ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.4/eca_harmony-0.2.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=73b0b1c240a42c7ac6f487ad3f82bb132674e1053f3eb7c2c0be873e03768240"
+# the probe's Harmony (0.6.4; v0.2.2 since 0.6.5, v0.2.4 since 0.6.10, v0.2.5 since 0.6.13): the cp312 wheel of its
+# release, the one on PyPI
+ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.5/eca_harmony-0.2.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=52f321ed97c4413a3d7c654f3bfd243c08c0794cb31fcfa66b91f6be1245ce08"
+# the LISI's exact neighbours (0.6.13; scikit-learn's before): the cp312 wheel of eca-neighbors' release, the one on PyPI
+ECA_NEIGHBORS="https://github.com/chansigit/eca-neighbors/releases/download/v0.0.2/eca_neighbors-0.0.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl#sha256=2e23b7dce1ee6ef95f65f06c1678b423947c980cd2d34219cdef46663a7aa30d"
 STANGENE=$(git -C "$SRC/stangene" rev-parse "${STANGENE:-HEAD}")
 STANCOUNTS=$(git -C "$SRC/stancounts" rev-parse "${STANCOUNTS:-HEAD}")
 COMMIT=$(git -C "$REPO" rev-parse "$TAG^{commit}")
@@ -45,10 +48,10 @@ echo "$(date +%T) extract $BASE"
 apptainer build --sandbox sb "$BASE" 2>&1 | tail -n 1
 echo "$(date +%T) install"
 ctr "$BASE" python3.12 -m pip install -q --disable-pip-version-check --root "$WORK/sb" --no-deps \
-    --no-warn-script-location --cache-dir "$CACHE" -r requirements.lock "$ECA_PCA" "$ECA_HARMONY" src/stancounts src/stangene src/eca-pp
+    --no-warn-script-location --cache-dir "$CACHE" -r requirements.lock "$ECA_PCA" "$ECA_HARMONY" "$ECA_NEIGHBORS" src/stancounts src/stangene src/eca-pp
 mkdir -p sb/opt/eca-pp; cp requirements.lock sb/opt/eca-pp/
-printf '{"eca_pp": "%s", "eca_pp_commit": "%s", "stangene_commit": "%s", "stancounts_commit": "%s", "eca_pca_wheel": "%s", "eca_harmony_wheel": "%s", "base_image_sha256": "%s", "built": "%s"}\n' \
-    "$TAG" "$COMMIT" "$STANGENE" "$STANCOUNTS" "${ECA_PCA##*/}" "${ECA_HARMONY##*/}" "$(sha256sum "$BASE" | cut -d' ' -f1)" "$(date -Iseconds)" \
+printf '{"eca_pp": "%s", "eca_pp_commit": "%s", "stangene_commit": "%s", "stancounts_commit": "%s", "eca_pca_wheel": "%s", "eca_harmony_wheel": "%s", "eca_neighbors_wheel": "%s", "base_image_sha256": "%s", "built": "%s"}\n' \
+    "$TAG" "$COMMIT" "$STANGENE" "$STANCOUNTS" "${ECA_PCA##*/}" "${ECA_HARMONY##*/}" "${ECA_NEIGHBORS##*/}" "$(sha256sum "$BASE" | cut -d' ' -f1)" "$(date -Iseconds)" \
     > sb/opt/eca-pp/BUILD.json
 printf '#!/bin/sh\nexec /usr/local/bin/python3.12 -I -m eca_pp "$@"\n' > sb/.singularity.d/runscript
 chmod 755 sb/.singularity.d/runscript
@@ -65,9 +68,9 @@ rm -rf sb image.sqfs
 echo "$(date +%T) verify"
 ctr "$IMAGE" python3.12 -m pip check --disable-pip-version-check
 ctr "$IMAGE" python3.12 -I -c "
-import json, eca_pp, stangene, stancounts, eca_pca, eca_harmony
+import json, eca_pp, stangene, stancounts, eca_pca, eca_harmony, eca_neighbors
 from stangene.references import load_reference
-mods = (eca_pp, stangene, stancounts, eca_pca, eca_harmony)
+mods = (eca_pp, stangene, stancounts, eca_pca, eca_harmony, eca_neighbors)
 assert all(m.__file__.startswith('/usr/local/lib/python3.12/site-packages/') for m in mods), [m.__file__ for m in mods]
 for sp in ('human', 'mouse'):
     assert load_reference(sp)['annotation_names'], sp + ': no annotation names'

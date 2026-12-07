@@ -1,7 +1,8 @@
 # The third-party packages of the eca-pp image (container/build-image.sh installs them with --no-deps), exact versions.
 # Made 2026-12-03 by resolving eca-pp[probe,openai], stangene, stancounts and our brisc wheel (eca-pca since 0.6.11) with the versions of the
 # production venv venvs/eca-pp-ct as constraints (pip install --dry-run --report): every version here is that venv's.
-# Not here: eca-pp, stangene, stancounts (from their commits) and eca-pca (from its release; polars left with brisc in 0.6.11), and what the
+# Not here: eca-pp, stangene, stancounts (from their commits) and eca-pca, eca-harmony, eca-neighbors (from their releases; polars left with brisc in 0.6.11; scikit-learn
+# and threadpoolctl stay for scanpy), and what the
 # image leaves out: the claude and llm (deepseek) extras, the test extra, igraph and leidenalg (no code uses them).
 anndata==0.13.3.post0
 annotated-types==0.8.0

@@ -25,17 +25,18 @@ llm = ["deepseek-harness-sdk>=0.1.2a3", "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30
 # CPython >= 3.11, glibc >= 2.34, x86-64-v3), installed with
 #   --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.3
 # eca_pca.pca does scanpy's scale(max_value=10) + centred PCA on the sparse HVG columns; the same bits for any number of
-# threads on one CPU model, not across CPU models. The LISI is our own since 0.6.4 (eca_pp/probe/lisi.py: numba weights, scikit-learn's
-# brute-force neighbours, threadpoolctl to hold them to the job's CPUs), with harmonypy 2.0's values; harmonypy left.
+# threads on one CPU model, not across CPU models. The LISI is our own since 0.6.4 (eca_pp/probe/lisi.py: numba weights),
+# with harmonypy 2.0's values; harmonypy left. Its exact neighbours come from eca-neighbors since 0.6.13 (owner
+# 2026-12-07): our own (github.com/chansigit/eca-neighbors), from PyPI (commit f15ad3d); scikit-learn's brute-force
+# search and threadpoolctl before.
 # eca-harmony computes the probe's Harmony (0.6.4, owner 2026-12-04): our own (github.com/chansigit/eca-harmony),
-# the prebuilt wheel of its release v0.2.4 (commit 770cb27; manylinux_2_28, CPython 3.10-3.14), installed with
-#   --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4
+# from PyPI since 0.2.5 (commit d3347d9; a release's wheel with --find-links before).
+# 0.2.5 since 0.6.13 (owner 2026-12-07): CPU output bit for bit 0.2.4's on the probe's PCs, 1 and 16 threads.
 # 0.2.4 since 0.6.10 (owner 2026-12-06): fixes of edge cases the probe does not reach; CPU output bit for bit 0.2.2's.
 # 0.2.2 since 0.6.5: bug fixes only; for valid input its CPU output is bit for bit 0.2.1's.
-# The image takes both wheels by their sha256 (container/build-image.sh).
-# scikit-learn and leidenalg left with the cLISI pseudo-labels (0.5.8).
-probe = ["scanpy>=1.10", "eca-pca==0.1.3", "eca-harmony==0.2.4", "numba>=0.57",
-         "scikit-learn>=1.1", "threadpoolctl>=3"]
+# The image takes the three wheels by their sha256 (container/build-image.sh).
+# leidenalg left with the cLISI pseudo-labels (0.5.8); scikit-learn left the extra in 0.6.13 (scanpy still installs it).
+probe = ["scanpy>=1.10", "eca-pca==0.1.3", "eca-harmony==0.2.5", "eca-neighbors==0.0.2", "numba>=0.57"]
 agent = ["openai-agents>=0.22,<1", "deepseek-harness-sdk>=0.1.2a3",
          "mcp>=1.27", "PyYAML>=6", "uvicorn>=0.30", "anyio>=4.0"]
 claude = ["claude-agent-sdk>=0.2.152", "anyio>=4.0"]

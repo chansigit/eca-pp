@@ -154,16 +154,15 @@ A.uns["eca_pp_standardize"]       # {step_version, species, counts_source, ...}
 
 ## 7. 别的机器 / 容器
 
-代码零集群依赖:任意 x86-64 Linux 机器,Python ≥ 3.11(eca-pca 的 wheel 要 glibc ≥ 2.34、x86-64-v3;
-eca-harmony 的 wheel 要 glibc ≥ 2.28)。在本 repo 的 checkout 里:
+代码零集群依赖:任意 x86-64 Linux 机器,Python ≥ 3.11(eca-pca 的 wheel 要 glibc ≥ 2.34、x86-64-v3)。
+在本 repo 的 checkout 里:
 
 ```bash
 pip install ".[probe,openai]" \
-            --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.3 \
-            --find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4
+            --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.3
 ```
 
-两个 `--find-links` 是我们 eca-pca 和 eca-harmony 构建的所在,不加则装不上;stangene、stancounts 从 PyPI 装
+`--find-links` 是我们 eca-pca 构建的所在,不加则装不上;eca-harmony、eca-neighbors(0.6.13 起)、stangene、stancounts 从 PyPI 装
 (0.6.9 起:stangene 0.6.0,stancounts ≥ 0.3.2,即镜像所用的提交 8f2411b、23ad19f)。
 
 Sherlock 上的 `eca-pp` 命令跑的是发布镜像 `eca/images/eca-pp-<版本>.sif`(`container/build-image.sh`

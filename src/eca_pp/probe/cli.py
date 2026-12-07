@@ -265,7 +265,8 @@ def _run(args, res: dict, adata=None) -> int:
         res["reasons"].append(note)
     m["pc_regression_r2"] = _pc_regression_r2(pre, pre.var(axis=0), batch)
     m["engine"] = (f"eca-pca {importlib.metadata.version('eca-pca')} (PCA), "
-                   f"eca-harmony {importlib.metadata.version('eca-harmony')} (Harmony)")
+                   f"eca-harmony {importlib.metadata.version('eca-harmony')} (Harmony), "
+                   f"eca-neighbors {importlib.metadata.version('eca-neighbors')} (LISI neighbours)")
     m["threads"] = THREADS
     ilisi_pre = _lisi_median(pre, batch)
     m.update({"ilisi_pre": round(ilisi_pre, 3),

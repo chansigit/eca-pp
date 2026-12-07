@@ -3,7 +3,7 @@
 # Lmod modules, no cluster fixups), build a venv from LOCAL SOURCE ONLY — stancounts
 # + eca-pp via `pip install <dir>` — and run the same acceptance suite run.sh runs
 # natively. Third-party deps (numpy/scipy/h5py/anndata) come from PyPI wheels, and
-# eca-pca and eca-harmony from releases of our repositories (see below).
+# eca-pca and eca-harmony from releases of our repositories (see below), eca-neighbors from PyPI.
 #
 #   bash scripts/test-in-container.sh [image.sif]
 set -euo pipefail
@@ -17,8 +17,8 @@ PIP_CACHE="${PIP_CACHE:-$SCRATCH/pip-cache}"
 # ECA_PCA_WHEEL=<file> installs a local copy of the same wheel instead.
 ECA_PCA_WHEEL="${ECA_PCA_WHEEL:-https://github.com/chansigit/eca-pca/releases/download/v0.1.3/eca_pca-0.1.3-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=dcbdc3a404f1b7989086c6c9437065ad516f301c8bc389c648d1ca5a71ef9c74}"
 BIND=/scratch,/home/users
-# eca-harmony, the probe's Harmony (0.6.4): the prebuilt cp312 wheel of its release v0.2.4 (0.6.10); ECA_HARMONY_WHEEL=<file> likewise.
-ECA_HARMONY_WHEEL="${ECA_HARMONY_WHEEL:-https://github.com/chansigit/eca-harmony/releases/download/v0.2.4/eca_harmony-0.2.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=73b0b1c240a42c7ac6f487ad3f82bb132674e1053f3eb7c2c0be873e03768240}"
+# eca-harmony, the probe's Harmony (0.6.4): the cp312 wheel of its release v0.2.5 (0.6.13); ECA_HARMONY_WHEEL=<file> likewise.
+ECA_HARMONY_WHEEL="${ECA_HARMONY_WHEEL:-https://github.com/chansigit/eca-harmony/releases/download/v0.2.5/eca_harmony-0.2.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=52f321ed97c4413a3d7c654f3bfd243c08c0794cb31fcfa66b91f6be1245ce08}"
 if [ -f "$ECA_PCA_WHEEL" ]; then BIND="$BIND,$(dirname "$ECA_PCA_WHEEL")"; fi
 if [ -f "$ECA_HARMONY_WHEEL" ]; then BIND="$BIND,$(dirname "$ECA_HARMONY_WHEEL")"; fi
 

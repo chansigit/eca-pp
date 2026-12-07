@@ -125,13 +125,19 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   换 eca-harmony 前在 40 条已记录 trial 上对比(30 条是增益离阈值 0.05 最近的,0.043–0.057,另 10 条随机;
   同一抽样、同一 PCA):判定 0 条改变,增益差中位数 −0.0003,范围 −0.0064 到 +0.0033,两者都收敛。
 - **指标**:LISI 0.6.4 起由 eca-pp 自己算(`probe/lisi.py`):每个细胞除自身外的 90 个(3 × perplexity 30)精确
-  欧氏近邻用 scikit-learn 的 brute-force 搜索(BLAS 矩阵乘法加 OpenMP),权重 exp(−β·d) 用 numba 核逐细胞并行
+  欧氏近邻 0.6.13 起用我们自己的 eca-neighbors(`github.com/chansigit/eca-neighbors`,eca-rsi 用的同一个,其决定 0035)
+  精确搜索:在 float32 嵌入上,平方距离按 double 累加,等距的按细胞序号排,任意线程数结果相同(此前用 scikit-learn
+  的 brute-force 搜索,真实 trial 上近邻相同、距离差 1e-13 以内,近邻一步快约 5 倍),权重 exp(−β·d) 用 numba 核逐细胞并行
   二分求 β(取自 sjbench/lisi.py,github.com/chansigit/scalable-benchmarking @ c2df0b3),两者都用作业分到的线程。
   没有重合细胞时,数值与此前的 harmonypy 2.0 `compute_lisi` 逐细胞相差 1e-12 以内:40 条已记录 trial 重算的
   整合前 iLISI 全部相同。细胞在 PC 空间重合时(如在 HVG 上没有计数的细胞)会有小差别:第 90 名近邻落在一群
-  等距的重合细胞中间时,取哪几个按 scikit-learn 的顺序,harmonypy 按它自己 kd-tree 的遍历顺序;最近邻是 30 个
+  等距的重合细胞中间时,取哪几个按细胞顺序,harmonypy 按它自己 kd-tree 的遍历顺序;最近邻是 30 个
   以上重合细胞的细胞,我们给均匀权重,harmonypy 记 LISI 为 0。3ca/Young2018_kidney 的 `patient` trial(78 个
-  细胞重合在一点)上归一 iLISI 为 0.148420,harmonypy 为 0.148046,判定不变。3 万细胞 30 维上 1 s,harmonypy
+  细胞重合在一点)上整合前归一 iLISI 按 scikit-learn 的顺序为 0.148420,0.6.13 起按细胞顺序为 0.1480,harmonypy 为
+  0.148046,判定不变。换 eca-neighbors(同时 eca-harmony 0.2.5)前在 21 条已记录 trial 上对比(15 条增益离 0.05 最近,
+  5 条随机,加 Young2018_kidney 的 `patient`;0.6.12 镜像对开发版,同一节点、16 线程):判定 0 条改变,19 条指标逐位相同;
+  另 2 条是有重合细胞的 Young2018_kidney,只有整合前 iLISI 变了(`patient` 如上,`sample` 原始值 4.472 → 4.471)。
+  LISI 一步中位数 4.1 s → 2.4 s(余下主要是 numba 编译)。3 万细胞 30 维上 1 s,harmonypy
   要 180 s。
   - **iLISI**(批次混合度):整合前 / 后,原始值与归一值
     `(iLISI−1)/(n_batches−1)`。整合前 iLISI 已高 → 判定 ②(无需校正);
@@ -155,11 +161,14 @@ eca-pp-integration-probe SRC.h5ad -o OUTDIR --batch-col SPEC \
   - 画像记录组规模与微组比例;probe 记录批次数、组大小摘要与批次对
     主成分的回归方差(辅助判定 ②)。当前未输出批次×细胞类型混杂度指标。
 - 退出码:0 = 试验完成(与整合效果无关);2 = 输入不合法;1 = 意外错误。
-- 依赖经 extras `[probe]` 安装:scanpy、eca-pca(PCA,0.6.11 起;此前 brisc)、eca-harmony(Harmony)、numba、scikit-learn、threadpoolctl
-  (LISI;0.6.4 起不再用 harmonypy)。
-  eca-harmony 用它的 release `v0.2.4`(提交 770cb27,0.6.10 起;0.6.5–0.6.9 用 v0.2.2,0.6.4 用 v0.2.1)附带的预编译 wheel(manylinux_2_28,
-  CPython 3.10–3.14),`pyproject.toml` 钉 `eca-harmony==0.2.4`,安装时 `--find-links https://github.com/chansigit/eca-harmony/releases/expanded_assets/v0.2.4`;
-  镜像按 sha256 装 cp312 的 wheel。0.2.1 起会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。0.2.2 只修 bug
+- 依赖经 extras `[probe]` 安装:scanpy、eca-pca(PCA,0.6.11 起;此前 brisc)、eca-harmony(Harmony)、eca-neighbors(LISI 的
+  近邻,0.6.13 起;此前 scikit-learn、threadpoolctl)、numba(LISI 的权重;0.6.4 起不再用 harmonypy)。scikit-learn 仍随 scanpy 装上。
+  eca-harmony 0.6.13 起用 PyPI 上的 0.2.5(提交 d3347d9,owner 2026-12-07"都要升级,都接入");0.6.10–0.6.12 用 v0.2.4(提交 770cb27),
+  0.6.5–0.6.9 用 v0.2.2,0.6.4 用 v0.2.1,当时从 release 附带的 wheel 以 `--find-links` 安装。`pyproject.toml` 钉
+  `eca-harmony==0.2.5`;镜像按 sha256 装 cp312 的 manylinux_2_28 wheel(与 PyPI 上的是同一个文件)。0.2.5 在 SCP259、GSE164522 的
+  PC 上(1 和 16 线程)与 0.2.4 逐位相同。eca-neighbors 用 PyPI 上的 0.0.2(提交 f15ad3d;manylinux2014,CPython 3.10–3.13,
+  依赖 numpy、scipy),`pyproject.toml` 钉 `eca-neighbors==0.0.2`,镜像按 sha256 装 cp312 的 wheel(其输出与 eca-rsi 所锁的
+  manylinux_2_38 构建逐位相同)。0.2.1 起会拒绝含 NaN 的输入(0.1.0、0.2.0 用 gcc 14 构建时会放过)。0.2.2 只修 bug
   (参数检查、float16 溢出、零范数质心等),合法输入的 CPU 结果与 0.2.1 逐位相同。0.2.4(0.2.3 只改测试和文档)修的是 probe 碰不到的边界情况(`OMP_DYNAMIC`、float32 NaN 标签、
   PyTorch 设备、`pca_gpu`、GPU 报错),合法输入的 CPU 结果与 0.2.2 逐位相同(owner 2026-12-06 升级)。eca-pca 用它的 release `v0.1.3`(提交
   d31536a,0.6.12 起,owner 2026-12-06"这次跟着升";0.6.11 用 v0.1.1。在 probe 的规模上同一台机器上 0.1.0–0.1.3
@@ -324,7 +333,7 @@ eca-pp-identify-columns SRC.h5ad -o OUTDIR \
   `metrics.llm` 中 `calls` 包含失败/超时尝试,
   并分列 `successful_calls` / `failed_calls` / `timeout_calls` /
   `failed_seconds` / `failures`(附账户级账单查询 URL)。
-- 打包:extras `[probe]`(scanpy/eca-pca/eca-harmony/numba/scikit-learn/threadpoolctl)、
+- 打包:extras `[probe]`(scanpy/eca-pca/eca-harmony/eca-neighbors/numba)、
   `[agent]`(OpenAI + DSH/MCP)、`[openai]`(仅 OpenAI)、`[llm]`(DSH 兼容 extra)、
   `[claude]`(Claude 后端);核心包不引入模型 SDK。
 - 默认 `HARNESS=openai`、`doubao-seed-2-1-turbo-260628`、reasoning=`medium`(`OPENAI_AGENTS_REASONING_EFFORT` 可调;minimal 曾漏看值计数表中的注释列)。

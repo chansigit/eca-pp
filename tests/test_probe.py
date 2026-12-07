@@ -31,21 +31,22 @@ def test_true_batch_column_shows_effect_and_gain(tmp_path):
     assert not [k for k in m if "clisi" in k]   # 0.5.8: the verdict reads iLISI only
     assert m["ilisi_norm_pre"] < 0.6          # real batch effect separates
     assert m["harmony_converged"] is True
-    assert m["engine"].startswith("eca-pca ") and "eca-harmony " in m["engine"]
+    assert m["engine"].startswith("eca-pca ") and "eca-harmony " in m["engine"] and "eca-neighbors " in m["engine"]
     assert m["threads"] >= 1
     assert m["ilisi_norm_post"] - m["ilisi_norm_pre"] >= 0.1
     assert "umap" not in res
 
 
 def test_lisi_matches_harmonypy():
-    """0.6.4 computes LISI itself (numba + scikit-learn); the values must stay harmonypy 2.0's, which set the
+    """0.6.4 computes LISI itself (numba + eca-neighbors since 0.6.13, scikit-learn before); the values must stay harmonypy 2.0's, which set the
     verdict thresholds -- also with more coincident cells (of one label) than the perplexity. Coincident cells of
     several labels can differ: harmonypy's kd-tree breaks distance ties in its own order (probe/lisi.py)."""
     hp = pytest.importorskip("harmonypy")
     from eca_pp.probe.lisi import lisi
 
     rng = np.random.default_rng(3)
-    X = rng.normal(size=(600, 10)) + np.repeat(np.arange(3), 200)[:, None]
+    # float32 values, as the probe's embeddings (eca-neighbors searches float32 since 0.6.13)
+    X = (rng.normal(size=(600, 10)) + np.repeat(np.arange(3), 200)[:, None]).astype(np.float32).astype(np.float64)
     X[:40] = X[0]
     lab = np.repeat(["a", "b"], 300)
     ref = hp.compute_lisi(X, pd.DataFrame({"l": lab}), ["l"], 30)[:, 0]
