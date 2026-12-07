@@ -21,8 +21,8 @@ SRC=${SRC:-/home/groups/lei/chensj16/eca/src}
 BASE=${BASE:-/home/groups/lei/chensj16/eca/images/base/python312-slim.sif}
 OUT=${OUT:-/home/groups/lei/chensj16/eca/images}
 CACHE=${PIP_CACHE_DIR:-$SCRATCH/pip-cache}
-# the probe's PCA (0.6.11; brisc before): the abi3 wheel of eca-pca's release v0.1.3
-ECA_PCA="https://github.com/chansigit/eca-pca/releases/download/v0.1.3/eca_pca-0.1.3-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=dcbdc3a404f1b7989086c6c9437065ad516f301c8bc389c648d1ca5a71ef9c74"
+# the probe's PCA (0.6.11; brisc before): the abi3 manylinux_2_34 wheel of eca-pca's release v0.1.4
+ECA_PCA="https://github.com/chansigit/eca-pca/releases/download/v0.1.4/eca_pca-0.1.4-cp311-abi3-manylinux_2_34_x86_64.whl#sha256=ec37d22964f0ec879a41a9464569ebcdcb629c359effad579f63d3b8cd5855b6"
 # the probe's Harmony (0.6.4; v0.2.2 since 0.6.5, v0.2.4 since 0.6.10, v0.2.5 since 0.6.13): the cp312 wheel of its
 # release, the one on PyPI
 ECA_HARMONY="https://github.com/chansigit/eca-harmony/releases/download/v0.2.5/eca_harmony-0.2.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=52f321ed97c4413a3d7c654f3bfd243c08c0794cb31fcfa66b91f6be1245ce08"

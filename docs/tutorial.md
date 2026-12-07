@@ -159,7 +159,7 @@ A.uns["eca_pp_standardize"]       # {step_version, species, counts_source, ...}
 
 ```bash
 pip install ".[probe,openai]" \
-            --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.3
+            --find-links https://github.com/chansigit/eca-pca/releases/expanded_assets/v0.1.4
 ```
 
 `--find-links` 是我们 eca-pca 构建的所在,不加则装不上;eca-harmony、eca-neighbors(0.6.13 起)、stangene、stancounts 从 PyPI 装
